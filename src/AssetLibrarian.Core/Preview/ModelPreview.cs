@@ -10,6 +10,11 @@ public sealed class PreviewMesh
     public Vector2[]? Uvs;
     public int[] Indices = Array.Empty<int>();
     public uint Colour = 0xFFB0B0B0;
+    /// <summary>
+    /// The material gives a real colour of its own (cream wood, orange paint) and no texture. Such a mesh is shown in its
+    /// colour: a texture guessed from the pack would be wrong. White or grey counts as no colour (the usual placeholder).
+    /// </summary>
+    public bool HasOwnColour;
     public string? TextureName;
     /// <summary>The mesh's own name and its node's name in the file (for lists that name textures per mesh).</summary>
     public string? MeshName, NodeName;
@@ -97,12 +102,21 @@ public static class ModelPreview
                 {
                     var c = mat.ColorDiffuse;
                     pm.Colour = 0xFF000000u | (uint)(Byte(c.R) << 16 | Byte(c.G) << 8 | Byte(c.B));
+                    pm.HasOwnColour = IsRealColour(c.R, c.G, c.B);
                 }
                 if (mat.HasTextureDiffuse) pm.TextureName = System.IO.Path.GetFileName(mat.TextureDiffuse.FilePath?.Replace('\\', '/') ?? "");
+                if (!string.IsNullOrEmpty(pm.TextureName)) pm.HasOwnColour = false; // the texture is the colour
             }
             model.Meshes.Add(pm);
         }
         foreach (var child in node.Children) Walk(scene, child, world, model);
+    }
+
+    /// <summary>A colour someone chose, not a default: it has a tint, or it's clearly darker than the usual grey.</summary>
+    public static bool IsRealColour(float r, float g, float b)
+    {
+        float max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+        return max - min > 0.06f || max < 0.45f;
     }
 
     private static int Byte(float f) => Math.Clamp((int)(f * 255), 0, 255);

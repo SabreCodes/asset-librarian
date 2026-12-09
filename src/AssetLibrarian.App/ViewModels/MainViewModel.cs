@@ -577,10 +577,21 @@ public partial class MainViewModel : ObservableObject
         foreach (var mesh in m.Meshes)
         {
             var named = mesh.TextureName == null ? null : textures.FirstOrDefault(t => t.Name.Equals(mesh.TextureName, StringComparison.OrdinalIgnoreCase));
-            var pick = listed.GetValueOrDefault(mesh) ?? (named != null && IsColour(named) ? named : fallback);
+            var pick = listed.GetValueOrDefault(mesh) ?? (named != null && IsColour(named) ? named : mesh.HasOwnColour ? null : fallback); // its own colour beats a guess
             if (pick != null) mesh.Texture = Get(pick);
         }
-        return options.Count > 1 ? options : new();
+        // Then the other colour textures in the same pack (colour variants like _01_B, _01_C), the model's folder first.
+        if (a.PackKey.Length > 0)
+        {
+            var folder = Path.GetDirectoryName(a.InnerPath ?? a.Path)?.Replace('\\', '/') ?? "";
+            foreach (var t in view.Catalogue.Assets
+                         .Where(t => t.Kind == AssetKind.Texture && t.PackKey == a.PackKey && IsColour(t) && Classifier.IsPreviewableImage(t.Extension)
+                                     && !PackDetector.InQuarantine(t.Path) && !AssetLibrarian.Core.Import.PackIcon.IsPicture(t.Name))
+                         .OrderBy(t => (Path.GetDirectoryName(t.InnerPath ?? t.Path)?.Replace('\\', '/') ?? "") == folder ? 0 : 1)
+                         .ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase).Take(40))
+                if (!options.Any(o => o.Texture.Id == t.Id)) options.Add((t.Name, t));
+        }
+        return options;
     }
 
     /// <summary>

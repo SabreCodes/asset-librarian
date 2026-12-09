@@ -30,7 +30,7 @@
     <Grid ColumnDefinitions="400,12,*,12,380">
       <!-- Left: pack details, licence, choices -->
       <ScrollViewer Grid.Column="0">
-        <StackPanel Spacing="8" Margin="0,0,8,0">
+        <StackPanel Spacing="8" Margin="0,0,16,0">
           <TextBlock Text="Pack" Classes="h" />
           <TextBox Text="{Binding Name}" Watermark="Pack name" />
           <Grid ColumnDefinitions="*,8,130">
@@ -214,10 +214,10 @@
             <TextBlock Text="Click a file to preview it." Classes="dim" IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNull}}" />
             <Image Source="{Binding PreviewImage}" Stretch="Uniform" VerticalAlignment="Top" IsVisible="{Binding !IsModelPreview}" />
             <ScrollViewer IsVisible="{Binding IsModelPreview}">
-              <pages:ModelPreviewView DataContext="{Binding Viewer}" VerticalAlignment="Top" />
+              <pages:ModelPreviewView DataContext="{Binding Viewer}" VerticalAlignment="Top" Margin="0,0,16,0" />
             </ScrollViewer>
             <ScrollViewer IsVisible="{Binding PreviewText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-              <SelectableTextBlock Text="{Binding PreviewText}" TextWrapping="Wrap" FontSize="12" />
+              <SelectableTextBlock Text="{Binding PreviewText}" TextWrapping="Wrap" FontSize="12" Margin="0,0,16,0" />
             </ScrollViewer>
           </Panel>
         </Border>
