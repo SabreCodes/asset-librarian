@@ -1,0 +1,20 @@
+{
+  "LibraryRoot": "/tmp/demo/My Assets",
+  "Libraries": [
+    {
+      "Name": "My Assets",
+      "Root": "/tmp/demo/My Assets"
+    }
+  ],
+  "ViewAllLibraries": false,
+  "Projects": [],
+  "SetupDone": false,
+  "GitHubOwner": "",
+  "GitHubRepo": "",
+  "GitHubBranch": "asset-catalogue",
+  "AutoSyncAfterScan": true,
+  "UnityExportBase": "Assets/ThirdParty",
+  "Theme": "System",
+  "Accent": "Windows",
+  "AuthorAliases": {}
+}

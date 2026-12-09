@@ -1,0 +1,57 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:svc="using:AssetLibrarian.App.Services"
+             x:Class="AssetLibrarian.App.Views.Pages.PackageContentsView">
+  <!-- What's inside a .unitypackage or archive: type sections, search, and a preview of the clicked file. -->
+  <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="6">
+    <TextBlock Grid.Row="0" Text="{Binding Summary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+    <TextBox Grid.Row="1" Text="{Binding Search}" Watermark="Search inside (name or folder)" />
+    <!-- The list always keeps room (MinHeight), so the type sections stay reachable while a preview is open. -->
+    <ScrollViewer Grid.Row="2" MinHeight="220">
+      <ItemsControl ItemsSource="{Binding Sections}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Expander IsExpanded="{Binding IsExpanded}" HorizontalAlignment="Stretch" Margin="0,0,0,4">
+              <Expander.Header>
+                <TextBlock Text="{Binding Header}" FontWeight="SemiBold" VerticalAlignment="Center" />
+              </Expander.Header>
+              <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" Background="Transparent" MaxHeight="420">
+                <ListBox.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,-3" ToolTip.Tip="{Binding Path}">
+                      <StackPanel Grid.Column="0">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Folder}" FontSize="10" Classes="dim" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Text="{Binding SizeText}" Classes="dim" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </Expander>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+    <Border Grid.Row="3" Classes="card" Padding="8" IsVisible="{Binding HasPreview}">
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+          <Button DockPanel.Dock="Right" Content="✕" Command="{Binding ClosePreviewCommand}" Padding="8,2"
+                  ToolTip.Tip="Close the preview and give the list its room back" />
+          <TextBlock Text="Preview" FontWeight="SemiBold" VerticalAlignment="Center" />
+        </DockPanel>
+        <ScrollViewer MaxHeight="330">
+          <StackPanel Spacing="6">
+            <Image Source="{Binding PreviewImage}" Stretch="Uniform" MaxHeight="210" svc:PreviewInput.Enabled="True"
+                   IsVisible="{Binding PreviewImage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            <TextBlock Text="Drag to turn · right-drag to move · scroll to zoom · double-click to reset" FontSize="11" Classes="dim"
+                       IsVisible="{Binding IsModelPreview}" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding PreviewText}" TextWrapping="Wrap" FontSize="12" MaxHeight="200"
+                                 IsVisible="{Binding PreviewText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <TextBlock Text="{Binding PreviewInfo}" FontSize="11" Classes="dim" TextWrapping="Wrap" />
+          </StackPanel>
+        </ScrollViewer>
+      </DockPanel>
+    </Border>
+  </Grid>
+</UserControl>

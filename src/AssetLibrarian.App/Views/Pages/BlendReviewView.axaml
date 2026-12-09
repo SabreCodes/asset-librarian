@@ -1,0 +1,89 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:svc="using:AssetLibrarian.App.Services"
+             x:Class="AssetLibrarian.App.Views.Pages.BlendReviewView">
+  <DockPanel Margin="20,16,20,12">
+    <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,10">
+      <TextBlock Text="Check the models in this .blend" Classes="title" />
+      <TextBlock Text="{Binding Header}" Classes="dim" />
+      <TextBlock Text="{Binding Intro}" TextWrapping="Wrap" />
+    </StackPanel>
+    <Border DockPanel.Dock="Bottom" Classes="card" Margin="0,10,0,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+          <Button Content="Stop" Command="{Binding StopCommand}" />
+          <Button Content="Skip this file" Command="{Binding SkipFileCommand}" />
+          <Button Classes="accent big" Command="{Binding ContinueCommand}"><TextBlock Text="Next: licence and place →" /></Button>
+        </StackPanel>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="Next, Blender saves each ticked model as an FBX with its textures, then you choose its licence, tags and folder like any other pack. The .blend itself isn't changed." TextWrapping="Wrap" Classes="dim" FontSize="12" />
+          <TextBlock Text="{Binding Message}" Foreground="{DynamicResource SystemFillColorCautionBrush}" TextWrapping="Wrap" IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <ScrollViewer>
+      <ItemsControl ItemsSource="{Binding Groups}">
+        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="card" Width="300" Margin="0,0,10,10">
+              <StackPanel Spacing="6">
+                <Panel Height="180" Background="#22262C">
+                  <Image Source="{Binding Thumbnail}" Stretch="Uniform" svc:PreviewInput.Enabled="True"
+                         ToolTip.Tip="Drag to turn · right-drag to move · scroll to zoom · double-click to reset" />
+                </Panel>
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Include}" ToolTip.Tip="Keep this model" />
+                  <TextBox Text="{Binding Name}" Watermark="Model name" />
+                </DockPanel>
+                <TextBlock Text="{Binding DuplicateText}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                           IsVisible="{Binding DuplicateText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Text="{Binding PartsText}" TextWrapping="Wrap" FontSize="11" Classes="dim" />
+                <TextBlock Text="Textures" FontWeight="SemiBold" FontSize="12" />
+                <ItemsControl ItemsSource="{Binding Images}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <CheckBox IsChecked="{Binding Ticked}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <Image Source="{Binding Thumb}" Width="28" Height="28" />
+                          <StackPanel>
+                            <TextBlock Text="{Binding Name}" FontSize="12" />
+                            <TextBlock Text="{Binding Info}" FontSize="10" Classes="dim" />
+                          </StackPanel>
+                        </StackPanel>
+                      </CheckBox>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <CheckBox IsChecked="{Binding AsVariants}" IsVisible="{Binding AsVariantsVisible}">
+                  <TextBlock Text="They're alternatives (swap between them in the preview)" TextWrapping="Wrap" FontSize="12" />
+                </CheckBox>
+                <Border IsVisible="{Binding IsAtlas}" Classes="card" Padding="8">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="{Binding ColoursText}" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" />
+                    <TextBlock Text="One model in your library. In Unity: one mesh plus one material per colour (texture offset)." TextWrapping="Wrap" FontSize="11" Classes="dim" />
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Left" Text="Colour" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,0" />
+                      <ComboBox ItemsSource="{Binding ColourChoices}" SelectedItem="{Binding PreviewColour}" HorizontalAlignment="Stretch" />
+                    </DockPanel>
+                    <Button Content="Keep as separate models instead" Command="{Binding SeparateColoursCommand}" HorizontalAlignment="Stretch"
+                            ToolTip.Tip="Save each colour as its own model (its own mesh), like before" />
+                  </StackPanel>
+                </Border>
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Left" Text="Preview with" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,0" />
+                  <ComboBox ItemsSource="{Binding TextureChoices}" SelectedItem="{Binding PreviewTexture}" HorizontalAlignment="Stretch" />
+                </DockPanel>
+                <DockPanel>
+                  <Button DockPanel.Dock="Right" Content="Merge" Command="{Binding MergeCommand}" Margin="6,0,0,0" ToolTip.Tip="Move this model's parts into the chosen one" />
+                  <ComboBox ItemsSource="{Binding OtherGroups}" SelectedItem="{Binding MergeInto}" PlaceholderText="Merge into…" HorizontalAlignment="Stretch" />
+                </DockPanel>
+                <Button Content="Split into separate models" Command="{Binding SplitCommand}" IsVisible="{Binding CanSplit}" HorizontalAlignment="Stretch" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

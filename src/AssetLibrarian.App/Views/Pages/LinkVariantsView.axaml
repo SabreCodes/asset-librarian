@@ -1,0 +1,74 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AssetLibrarian.App.Views.Pages.LinkVariantsView">
+  <UserControl.Resources>
+    <DataTemplate x:Key="ChoiceRow">
+      <Grid ColumnDefinitions="30,*,Auto" Margin="0,-2">
+        <CheckBox Grid.Column="0" IsChecked="{Binding Ticked}" />
+        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+          <TextBlock Text="{Binding Where}" Classes="dim" FontSize="11" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+        <TextBlock Grid.Column="2" Text="{Binding Why}" Classes="dim" FontSize="12" VerticalAlignment="Center" Margin="10,0,0,0" />
+      </Grid>
+    </DataTemplate>
+  </UserControl.Resources>
+  <DockPanel Margin="28,20,28,20">
+    <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
+      <Button Content="← Back" Command="{Binding DismissCommand}" ToolTip.Tip="Leave without linking anything" />
+      <TextBlock Text="{Binding Heading}" Classes="title" FontSize="24" TextWrapping="Wrap" />
+      <TextBlock TextWrapping="Wrap" Classes="dim" Text="Variations are other versions of the same model (an open book, a broken crate, a different shape). They become one entry in your library with a Shape picker, share its textures and colours, and go to projects together. You can separate them again later." />
+    </StackPanel>
+    <Border DockPanel.Dock="Bottom" Classes="card" Margin="0,12,0,0">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Classes="accent" Content="🔗 Link variations" Command="{Binding LinkCommand}" IsEnabled="{Binding CanLink}" />
+        <StackPanel Spacing="6" Margin="0,0,12,0">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBlock Text="Name in the library" VerticalAlignment="Center" />
+            <TextBox Text="{Binding BaseName}" MinWidth="300" />
+          </StackPanel>
+          <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <ScrollViewer>
+      <StackPanel Spacing="14">
+        <StackPanel Spacing="6" IsVisible="{Binding HasPicked}">
+          <TextBlock Text="You selected these" Classes="h" />
+          <TextBlock Classes="dim" TextWrapping="Wrap" Text="Choose the base model (the one the library shows), and untick any you selected by mistake." />
+          <Border Classes="card" Padding="6">
+            <ItemsControl ItemsSource="{Binding Picked}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Grid ColumnDefinitions="30,*,Auto" Margin="0,2">
+                    <CheckBox Grid.Column="0" IsChecked="{Binding Ticked}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <RadioButton Grid.Column="2" GroupName="base" Content="Base" IsChecked="{Binding IsBase}" IsEnabled="{Binding Ticked}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Border>
+        </StackPanel>
+        <StackPanel Spacing="6">
+          <TextBlock Text="Suggested" Classes="h" />
+          <TextBlock Classes="dim" TextWrapping="Wrap" Text="Models from the same pack and folder, or with similar names. Tick the ones that are versions of this model." />
+          <TextBlock Classes="dim" Text="No close matches found. Search below." IsVisible="{Binding !HasSuggested}" />
+          <Border Classes="card" Padding="6" IsVisible="{Binding HasSuggested}">
+            <ItemsControl ItemsSource="{Binding Suggested}" ItemTemplate="{StaticResource ChoiceRow}" />
+          </Border>
+        </StackPanel>
+        <StackPanel Spacing="6">
+          <TextBlock Text="All your models" Classes="h" />
+          <DockPanel>
+            <TextBlock DockPanel.Dock="Right" Text="{Binding EverythingText}" Classes="dim" VerticalAlignment="Center" Margin="10,0,0,0" />
+            <TextBox Text="{Binding SearchText}" Watermark="🔍 Search by name or folder" />
+          </DockPanel>
+          <Border Classes="card" Padding="6">
+            <ItemsControl ItemsSource="{Binding Everything}" ItemTemplate="{StaticResource ChoiceRow}" />
+          </Border>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</UserControl>

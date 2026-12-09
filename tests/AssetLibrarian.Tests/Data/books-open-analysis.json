@@ -1,0 +1,624 @@
+{
+ "blender": "5.1.2",
+ "file": "Mini_Library_Books_Open.blend",
+ "parts": [
+  {
+   "id": "book10Open",
+   "name": "book10Open",
+   "objects": [
+    "book10Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    0.0,
+    0.0
+   ],
+   "uv_box": [
+    0.2553136348724365,
+    0.2535105347633362,
+    0.4991457462310791,
+    0.49679428339004517
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book10Open.obj"
+  },
+  {
+   "id": "book01Open",
+   "name": "book01Open",
+   "objects": [
+    "book01Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-1",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    -0.25,
+    0.5
+   ],
+   "uv_box": [
+    0.0053136348724365234,
+    0.7535105347633362,
+    0.2491457462310791,
+    0.9967942833900452
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book01Open.obj"
+  },
+  {
+   "id": "book02Open",
+   "name": "book02Open",
+   "objects": [
+    "book02Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-2",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    0.0,
+    0.5
+   ],
+   "uv_box": [
+    0.2553136348724365,
+    0.7535105347633362,
+    0.4991457462310791,
+    0.9967942833900452
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book02Open.obj"
+  },
+  {
+   "id": "book03Open",
+   "name": "book03Open",
+   "objects": [
+    "book03Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-3",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    0.25,
+    0.5
+   ],
+   "uv_box": [
+    0.5053136348724365,
+    0.7535105347633362,
+    0.7491457462310791,
+    0.9967942833900452
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book03Open.obj"
+  },
+  {
+   "id": "book04Open",
+   "name": "book04Open",
+   "objects": [
+    "book04Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-4",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    0.5,
+    0.5
+   ],
+   "uv_box": [
+    0.7553136348724365,
+    0.7535105347633362,
+    0.9991457462310791,
+    0.9967942833900452
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book04Open.obj"
+  },
+  {
+   "id": "book05Open",
+   "name": "book05Open",
+   "objects": [
+    "book05Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-5",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    -0.25,
+    0.25
+   ],
+   "uv_box": [
+    0.0053136348724365234,
+    0.5035105347633362,
+    0.2491457462310791,
+    0.7467942833900452
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book05Open.obj"
+  },
+  {
+   "id": "book06Open",
+   "name": "book06Open",
+   "objects": [
+    "book06Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-6",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    0.0,
+    0.25
+   ],
+   "uv_box": [
+    0.2553136348724365,
+    0.5035105347633362,
+    0.4991457462310791,
+    0.7467942833900452
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book06Open.obj"
+  },
+  {
+   "id": "book07Open",
+   "name": "book07Open",
+   "objects": [
+    "book07Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-7",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    0.25,
+    0.25
+   ],
+   "uv_box": [
+    0.5053136348724365,
+    0.5035105347633362,
+    0.7491457462310791,
+    0.7467942833900452
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book07Open.obj"
+  },
+  {
+   "id": "book08Open",
+   "name": "book08Open",
+   "objects": [
+    "book08Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-8",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    0.5,
+    0.25
+   ],
+   "uv_box": [
+    0.7553136348724365,
+    0.5035105347633362,
+    0.9991457462310791,
+    0.7467942833900452
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book08Open.obj"
+  },
+  {
+   "id": "book09Open",
+   "name": "book09Open",
+   "objects": [
+    "book09Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-9",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    -0.25,
+    0.0
+   ],
+   "uv_box": [
+    0.0053136348724365234,
+    0.2535105347633362,
+    0.2491457462310791,
+    0.49679428339004517
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book09Open.obj"
+  },
+  {
+   "id": "book16Open",
+   "name": "book16Open",
+   "objects": [
+    "book16Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-10",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    0.5,
+    -0.25
+   ],
+   "uv_box": [
+    0.7553136348724365,
+    0.0035105347633361816,
+    0.9991457462310791,
+    0.24679428339004517
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book16Open.obj"
+  },
+  {
+   "id": "book11Open",
+   "name": "book11Open",
+   "objects": [
+    "book11Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-11",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    0.25,
+    0.0
+   ],
+   "uv_box": [
+    0.5053136348724365,
+    0.2535105347633362,
+    0.7491457462310791,
+    0.49679428339004517
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book11Open.obj"
+  },
+  {
+   "id": "book12Open",
+   "name": "book12Open",
+   "objects": [
+    "book12Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-12",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    0.5,
+    0.0
+   ],
+   "uv_box": [
+    0.7553136348724365,
+    0.2535105347633362,
+    0.9991457462310791,
+    0.49679428339004517
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book12Open.obj"
+  },
+  {
+   "id": "book13Open",
+   "name": "book13Open",
+   "objects": [
+    "book13Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-13",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    -0.25,
+    -0.25
+   ],
+   "uv_box": [
+    0.0053136348724365234,
+    0.0035105347633361816,
+    0.2491457462310791,
+    0.24679428339004517
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book13Open.obj"
+  },
+  {
+   "id": "book14Open",
+   "name": "book14Open",
+   "objects": [
+    "book14Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-14",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    0.0,
+    -0.25
+   ],
+   "uv_box": [
+    0.2553136348724365,
+    0.0035105347633361816,
+    0.4991457462310791,
+    0.24679428339004517
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book14Open.obj"
+  },
+  {
+   "id": "book15Open",
+   "name": "book15Open",
+   "objects": [
+    "book15Open"
+   ],
+   "collection": "OpenBooks",
+   "bbox_min": [
+    -0.691480278968811,
+    -0.3694861829280853,
+    -0.07903853803873062
+   ],
+   "bbox_max": [
+    0.653968334197998,
+    0.3697143495082855,
+    0.09348303824663162
+   ],
+   "shape": "43459831462b9114-15",
+   "images": [
+    "booksD"
+   ],
+   "geometry": "g0",
+   "uv_offset": [
+    0.25,
+    -0.25
+   ],
+   "uv_box": [
+    0.5053136348724365,
+    0.0035105347633361816,
+    0.7491457462310791,
+    0.24679428339004517
+   ],
+   "materials": [
+    "books"
+   ],
+   "vertices": 86,
+   "file": "parts/book15Open.obj"
+  }
+ ],
+ "images": [
+  {
+   "name": "booksD",
+   "file": "booksD.png",
+   "packed": true,
+   "width": 2048,
+   "height": 2048,
+   "linked": true
+  }
+ ]
+}

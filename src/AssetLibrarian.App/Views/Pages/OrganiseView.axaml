@@ -1,0 +1,41 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AssetLibrarian.App.Views.Pages.OrganiseView">
+  <DockPanel Margin="28,20,28,20">
+    <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
+      <Button Content="← Back" Command="{Binding DismissCommand}" ToolTip.Tip="Leave without moving anything" />
+      <TextBlock Text="{Binding Heading}" Classes="title" FontSize="24" />
+      <TextBlock TextWrapping="Wrap" Text="{Binding Intro}" Classes="dim" />
+      <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" />
+      <Border Classes="card" IsVisible="{Binding HasArchives}">
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <Button Content="{Binding ArchivesText}" Command="{Binding ExtractFirstCommand}" />
+          <TextBlock VerticalAlignment="Center" Classes="dim" TextWrapping="Wrap" Text="Unzips into _Inbox (named after the zip) and moves each zip to _Archives. The zips are kept." />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0" HorizontalAlignment="Right">
+      <Button Content="Tick all" Command="{Binding TickAllCommand}" />
+      <Button Content="Untick all" Command="{Binding UntickAllCommand}" />
+      <Button Content="Move ticked files" Command="{Binding ApplyCommand}" Classes="accent" />
+    </StackPanel>
+    <Expander DockPanel.Dock="Bottom" Header="Left where they are (and why)" Margin="0,8,0,0" HorizontalAlignment="Stretch">
+      <TextBox Text="{Binding Skipped}" IsReadOnly="True" MaxHeight="150" />
+    </Expander>
+    <Border Classes="card" Padding="4">
+      <ListBox ItemsSource="{Binding Moves}" Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <DockPanel>
+              <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Include}" VerticalAlignment="Center" />
+              <StackPanel>
+                <TextBlock Text="{Binding From}" Classes="dim" FontSize="12" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding To, StringFormat=→ {0}}" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </DockPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+  </DockPanel>
+</UserControl>

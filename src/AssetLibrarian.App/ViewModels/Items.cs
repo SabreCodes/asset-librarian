@@ -1,0 +1,132 @@
+using Avalonia.Media.Imaging;
+using CommunityToolkit.Mvvm.ComponentModel;
+using AssetLibrarian.Core.Export;
+using AssetLibrarian.Core.Model;
+using AssetLibrarian.Core.Organising;
+
+namespace AssetLibrarian.App.ViewModels;
+
+public partial class AssetItem : ObservableObject
+{
+    public AssetItem(AssetRecord record, PackInfo? pack, LibraryView? view = null)
+    {
+        Record = record;
+        Pack = pack;
+        View = view;
+        Group = view?.Groups?.GroupFor(record.Id);
+    }
+
+    public AssetRecord Record { get; }
+    public PackInfo? Pack { get; }
+    /// <summary>The library this asset is in.</summary>
+    public LibraryView? View { get; }
+    /// <summary>Its group (base asset + related files), if it is a base asset.</summary>
+    public AssetGroup? Group { get; }
+    public string RelatedBadge => Group is { RelatedIds.Count: > 0 } g ? $"+{g.RelatedIds.Count + (g.Variants?.Sum(v => v.TextureIds.Count) ?? 0)} related" : "";
+    /// <summary>"3 variations · 16 colours": shows at a glance that the asset has options.</summary>
+    public string VariantBadge
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (Group?.Shapes is { Count: > 0 } s) parts.Add($"{s.Count + 1} variations");
+            if (Group?.Colours is { Count: > 1 } c) parts.Add($"{c.Count} colours");
+            return string.Join(" · ", parts);
+        }
+    }
+    public string TagText => string.Join(", ", Record.Tags);
+    public string Name => Record.Name;
+    public string KindText => Record.Kind.ToString();
+    public string SizeText => CatalogueExporter.Bytes(Record.Size);
+    public string PackText => (Pack?.Name ?? Record.PackKey) + (View is { ShowName: true } v ? $" · {v.Entry.Name}" : "");
+    public string Where => Record.InnerPath != null ? "in " + System.IO.Path.GetFileName(Record.Path) : System.IO.Path.GetDirectoryName(Record.Path)?.Replace('\\', '/') ?? "";
+    public string Extra => Record switch
+    {
+        { Width: int w, Height: int h } => $"{w}×{h}",
+        { DurationSeconds: double d } => d < 60 ? $"{d:0.0}s" : $"{(int)d / 60}:{(int)d % 60:00}",
+        _ => "",
+    };
+    public string Icon => GlyphFor(Record.Kind);
+    public static string GlyphFor(AssetKind kind) => kind switch
+    {
+        AssetKind.Model => "🧊", AssetKind.Texture => "🖼", AssetKind.Audio => "🔊", AssetKind.Animation => "🏃",
+        AssetKind.Material => "🎨", AssetKind.Prefab => "📦", AssetKind.UnityPackage => "🎁", AssetKind.Archive => "🗜",
+        AssetKind.Document or AssetKind.Spreadsheet => "📄", AssetKind.Shader => "✨", AssetKind.Scene => "🗺", _ => "•",
+    };
+
+    [ObservableProperty] private Bitmap? _thumbnail;
+    public bool ThumbnailRequested { get; set; }
+}
+
+public partial class PackItem : ObservableObject
+{
+    public PackItem(PackInfo? info, string label, LibraryView? view = null)
+    {
+        Info = info;
+        _label = label;
+        View = view;
+    }
+    public PackInfo? Info { get; }
+    public LibraryView? View { get; }
+    [ObservableProperty] private string _label;
+    public string Sub => Info == null ? "" : $"{Info.Vendor} · {Info.Domain} · {Info.SourceType} · {CatalogueExporter.Bytes(Info.TotalBytes)}" + (View is { ShowName: true } v ? $" · {v.Entry.Name}" : "");
+}
+
+public partial class PlannedMoveItem : ObservableObject
+{
+    public PlannedMoveItem(PlannedMove m) { Move = m; _include = m.Include; }
+    public PlannedMove Move { get; }
+    public string From => Move.From;
+    public string To => Move.To;
+    [ObservableProperty] private bool _include;
+    partial void OnIncludeChanged(bool value) => Move.Include = value;
+}
+
+public partial class DeleteItem : ObservableObject
+{
+    public DeleteItem(DeleteCandidate c) { Candidate = c; }
+    public DeleteCandidate Candidate { get; }
+    public string Path => Candidate.Path;
+    public string Reason => Candidate.Reason;
+    public string Size => CatalogueExporter.Bytes(Candidate.Size);
+    public bool CanTick => Candidate.Status == DeleteCandidateStatus.Ready;
+    public string StatusText => Candidate.Status switch
+    {
+        DeleteCandidateStatus.Ready => "",
+        DeleteCandidateStatus.InsideContainer => "inside a package, can't delete on its own",
+        DeleteCandidateStatus.Missing => "not found",
+        DeleteCandidateStatus.AlreadyQuarantined => "already in _ToDelete",
+        _ => "",
+    };
+    [ObservableProperty] private bool _approved;
+    partial void OnApprovedChanged(bool value) => Candidate.Approved = value && CanTick;
+}
+
+
+/// <summary>One open asset library: where it is, its catalogue, and the relations/groups worked out from it.</summary>
+public sealed class LibraryView
+{
+    public LibraryView(LibraryEntry entry) { Entry = entry; Paths = new LibraryPaths(entry.Root); }
+    public LibraryEntry Entry { get; }
+    public LibraryPaths Paths { get; }
+    public Catalogue? Catalogue { get; set; }
+    public AssetLibrarian.Core.Organising.RelationFinder? Relations { get; private set; }
+    public AssetLibrarian.Core.Organising.GroupIndex? Groups { get; private set; }
+    /// <summary>True when several libraries are shown together, so items say which library they're in.</summary>
+    public bool ShowName { get; set; }
+
+    public void Rebuild()
+    {
+        Relations = Catalogue == null ? null : new AssetLibrarian.Core.Organising.RelationFinder(Catalogue);
+        Groups = Catalogue == null || Relations == null ? null : new AssetLibrarian.Core.Organising.GroupIndex(Catalogue, Relations);
+    }
+}
+
+public sealed class LibraryChoice
+{
+    public LibraryChoice(LibraryEntry? entry, string label) { Entry = entry; Label = label; }
+    /// <summary>Null for "All libraries".</summary>
+    public LibraryEntry? Entry { get; }
+    public string Label { get; }
+    public override string ToString() => Label;
+}

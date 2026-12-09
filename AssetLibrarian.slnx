@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AssetLibrarian.App/AssetLibrarian.App.csproj" />
+    <Project Path="src/AssetLibrarian.Cli/AssetLibrarian.Cli.csproj" />
+    <Project Path="src/AssetLibrarian.Core/AssetLibrarian.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AssetLibrarian.Tests/AssetLibrarian.Tests.csproj" />
+  </Folder>
+</Solution>

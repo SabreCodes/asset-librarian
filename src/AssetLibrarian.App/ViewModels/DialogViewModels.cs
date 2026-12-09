@@ -1,0 +1,312 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using AssetLibrarian.Core.Export;
+using AssetLibrarian.Core.Model;
+using AssetLibrarian.Core.Organising;
+using AssetLibrarian.Core.Scanning;
+using AssetLibrarian.Core.Sync;
+
+namespace AssetLibrarian.App.ViewModels;
+
+/// <summary>Things only the window can do (pickers, result pages, selecting rows). Each Show… opens its page and
+/// completes when that page is closed.</summary>
+public interface IUiHost
+{
+    Task<string?> PickFolder(string title);
+    Task<string?> PickFile(string title);
+    Task<string?> PickUndo(List<string> batches);
+    Task ShowOrganise(OrganiseViewModel vm);
+    Task ShowDuplicates(DuplicatesViewModel vm);
+    Task ShowDeleteReview(DeleteReviewViewModel vm);
+    Task ShowSettings(SettingsViewModel vm);
+    Task ShowSetup(SetupViewModel vm);
+    Task ShowImportReview(ImportReviewViewModel vm);
+    Task ShowBlendReview(BlendReviewViewModel vm);
+    Task ShowLinkVariants(LinkVariantsViewModel vm);
+    Task ShowLooseImport(LooseImportViewModel vm);
+    Task<List<string>> PickFiles(string title, string[] patterns);
+    void Navigate(string tag);
+    Task CopyText(string text);
+    void SelectAssets(HashSet<string> ids, bool revealMissing);
+}
+
+public partial class DialogBase : ObservableObject
+{
+    public event Action? CloseRequested;
+    protected void Close() => CloseRequested?.Invoke();
+
+    /// <summary>"Close" / "Back" on a result page: leaves without doing anything.</summary>
+    [RelayCommand] private void Dismiss() => Close();
+}
+
+public partial class OrganiseViewModel : DialogBase
+{
+    private readonly MainViewModel _main;
+    private readonly OrganisePlan _plan;
+
+    private readonly Func<OrganisePlan, Task>? _apply;
+
+    public OrganiseViewModel(MainViewModel main, OrganisePlan plan, Func<OrganisePlan, Task>? apply = null, string? heading = null, string? intro = null)
+    {
+        _main = main; _plan = plan; _apply = apply;
+        Heading = heading ?? "Proposed tidy-up";
+        Intro = intro ?? "Nothing has moved yet. Each pack goes to Domain / Vendor / Pack / type folder, the same layout Unity packs use. Untick anything you want left alone. Every move is logged and Undo puts it all back. Nothing is deleted.";
+        foreach (var m in plan.Moves) Moves.Add(new PlannedMoveItem(m));
+        Skipped = string.Join('\n', plan.Skipped.Select(s => $"{s.Path}: {s.Reason}"));
+        Archives = plan.ArchivesToExtract;
+        Summary = $"{plan.Moves.Count:N0} files would move. {plan.Skipped.Count} left where they are. {plan.ArchivesToExtract.Count} zip(s) not extracted yet.";
+    }
+
+    public ObservableCollection<PlannedMoveItem> Moves { get; } = new();
+    public string Heading { get; }
+    public string Intro { get; }
+    public string Skipped { get; }
+    public List<string> Archives { get; }
+    public string Summary { get; }
+    public bool HasArchives => Archives.Count > 0;
+    public string ArchivesText => $"Extract {Archives.Count} zip(s) first";
+
+    [RelayCommand] private void TickAll() { foreach (var m in Moves) m.Include = true; }
+    [RelayCommand] private void UntickAll() { foreach (var m in Moves) m.Include = false; }
+
+    [RelayCommand]
+    private async Task Apply()
+    {
+        Close();
+        if (_apply != null) await _apply(_plan); else await _main.ApplyPlan(_plan);
+    }
+
+    [RelayCommand]
+    private async Task ExtractFirst()
+    {
+        Close();
+        await _main.ExtractArchives(Archives);
+    }
+}
+
+public partial class DuplicatesViewModel : DialogBase
+{
+    private readonly MainViewModel _main;
+    private readonly List<DuplicateGroup> _groups;
+
+    public DuplicatesViewModel(MainViewModel main, List<DuplicateGroup> groups, List<PackOverlap> overlaps, List<SharedPackageContent> shared)
+    {
+        _main = main; _groups = groups;
+        Overlaps = overlaps.Select(o => $"{o.A.Name}  ↔  {o.B.Name}\n{o.Recommendation}").ToList();
+        Shared = shared.Take(50).Select(s => $"{s.InnerFolder}: {s.Files:N0} files ({CatalogueExporter.Bytes(s.Bytes)}) repeated in {s.Packages.Count} packages. Unity only needs it once.").ToList();
+        Groups = groups.Take(2000).Select(g => $"{CatalogueExporter.Bytes(g.Size)} × {g.Members.Count}:\n  " + string.Join("\n  ", g.Members.Select(m => m.DisplayPath))).ToList();
+        long wasted = groups.Sum(g => g.WastedBytes);
+        Summary = $"{groups.Count:N0} sets of identical files ({CatalogueExporter.Bytes(wasted)} could be freed by keeping one loose copy of each). " +
+                  $"{overlaps.Count} pack pairs overlap. Nothing has been changed.";
+    }
+
+    public string Summary { get; }
+    public List<string> Overlaps { get; }
+    public List<string> Shared { get; }
+    public List<string> Groups { get; }
+
+    /// <summary>Builds a delete list proposing every loose copy except one per group. You still tick each one.</summary>
+    [RelayCommand]
+    private async Task ProposeDeletes()
+    {
+        var candidates = new List<DeleteCandidate>();
+        foreach (var g in _groups)
+        {
+            var loose = g.Members.Where(m => !m.IsInContainer).ToList();
+            if (loose.Count < 2) continue;
+            // Keep the copy that's already organised, else the shortest path.
+            var keep = loose.OrderBy(m => m.Path.StartsWith(PackDetector.InboxFolder) ? 1 : 0)
+                .ThenBy(m => PackDetector.Domains.Contains(m.Path.Split('/')[0]) ? 0 : 1)
+                .ThenBy(m => m.Path.Length).First();
+            foreach (var m in loose.Where(m => m != keep))
+                candidates.Add(new DeleteCandidate { Path = m.Path, Reason = "identical to " + keep.Path, Size = m.Size, Status = DeleteCandidateStatus.Ready });
+        }
+        Close();
+        await _main.ReviewDeletes(candidates, "duplicate finder");
+    }
+}
+
+public partial class DeleteReviewViewModel : DialogBase
+{
+    private readonly MainViewModel _main;
+
+    public DeleteReviewViewModel(MainViewModel main, List<DeleteCandidate> candidates, string source)
+    {
+        _main = main;
+        foreach (var c in candidates) Items.Add(new DeleteItem(c));
+        foreach (var i in Items) i.PropertyChanged += (_, _) => Recount();
+        Source = source;
+        var (files, bytes) = main.Paths == null ? (0, 0L) : Quarantine.QuarantineContents(main.Paths);
+        QuarantineText = $"_ToDelete currently holds {files:N0} file(s), {CatalogueExporter.Bytes(bytes)}.";
+        Recount();
+    }
+
+    public ObservableCollection<DeleteItem> Items { get; } = new();
+    public string Source { get; }
+    public string QuarantineText { get; }
+    [ObservableProperty] private string _tickedText = "";
+    [ObservableProperty] private string _confirmWord = "";
+
+    private void Recount()
+    {
+        var t = Items.Where(i => i.Approved && i.CanTick).ToList();
+        TickedText = $"{t.Count} of {Items.Count(i => i.CanTick)} ticked ({CatalogueExporter.Bytes(t.Sum(i => i.Candidate.Size))}). Items that can't be ticked are explained on the right.";
+    }
+
+    [RelayCommand] private void TickAll() { foreach (var i in Items.Where(i => i.CanTick)) i.Approved = true; }
+    [RelayCommand] private void UntickAll() { foreach (var i in Items) i.Approved = false; }
+
+    [RelayCommand]
+    private async Task MoveTicked()
+    {
+        var approved = Items.Where(i => i.Approved && i.CanTick).Select(i => i.Candidate).ToList();
+        if (approved.Count == 0) return;
+        Close();
+        await _main.Quarantine_(approved);
+    }
+
+    [RelayCommand]
+    private async Task EmptyQuarantine()
+    {
+        if (ConfirmWord != Quarantine.ConfirmWord) return;
+        Close();
+        await _main.EmptyQuarantine(ConfirmWord);
+    }
+}
+
+public partial class SettingsViewModel : DialogBase
+{
+    private readonly MainViewModel _main;
+
+    /// <summary>Opens the setup page again (libraries and Unity projects).</summary>
+    [RelayCommand] private async Task OpenSetup() => await _main.RunSetup();
+
+    public SettingsViewModel(MainViewModel main)
+    {
+        _main = main;
+        var s = main.Settings;
+        _owner = s.GitHubOwner; _repo = s.GitHubRepo; _branch = s.GitHubBranch;
+        _autoSync = s.AutoSyncAfterScan; _exportBase = s.UnityExportBase; _blenderPath = s.BlenderPath ?? "";
+        var found = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(s.BlenderPath);
+        _blenderState = found != null ? $"Using {found}" : "Blender not found. Install it from blender.org, or paste the path to blender.exe.";
+        _tokenState = s.GetToken() != null ? "A token is saved (encrypted for your Windows account)." : "No token saved yet.";
+        _themeChoice = Services.ThemeService.ThemeLabel(s.Theme);
+        _accentChoice = AccentChoices.Contains(s.Accent) ? s.Accent : "Windows";
+        ShortcutsAvailable = Services.ShortcutService.Available;
+        _desktopShortcut = Services.ShortcutService.Has(Velopack.Windows.ShortcutLocation.Desktop);
+        _startMenuShortcut = Services.ShortcutService.Has(Velopack.Windows.ShortcutLocation.StartMenuRoot);
+    }
+
+    // Shortcuts change straight away (installed app only).
+    public bool ShortcutsAvailable { get; }
+    public string ShortcutsNote => ShortcutsAvailable ? "Tick or untick: the shortcut is added or removed straight away."
+        : "Only for the installed app (Setup.exe or the .msi). This copy runs from the zip.";
+    [ObservableProperty] private bool _desktopShortcut;
+    [ObservableProperty] private bool _startMenuShortcut;
+    [ObservableProperty] private string _shortcutResult = "";
+    partial void OnDesktopShortcutChanged(bool value) => ChangeShortcut(Velopack.Windows.ShortcutLocation.Desktop, value, "Desktop");
+    partial void OnStartMenuShortcutChanged(bool value) => ChangeShortcut(Velopack.Windows.ShortcutLocation.StartMenuRoot, value, "Start menu");
+
+    private void ChangeShortcut(Velopack.Windows.ShortcutLocation where, bool on, string label)
+    {
+        var problem = Services.ShortcutService.Set(where, on);
+        if (problem != null) { ShortcutResult = $"Couldn't change the {label} shortcut: {problem}"; return; }
+        var s = _main.Settings;
+        if (where == Velopack.Windows.ShortcutLocation.Desktop) s.DesktopShortcut = on; else s.StartMenuShortcut = on;
+        s.Save();
+        ShortcutResult = $"{label} shortcut {(on ? "added" : "removed")}.";
+    }
+
+    // Appearance applies and saves straight away so you can see it change.
+    public List<string> ThemeChoices { get; } = Services.ThemeService.Themes.Select(Services.ThemeService.ThemeLabel).ToList();
+    public List<string> AccentChoices { get; } = Services.ThemeService.Accents.Select(a => a.Name).ToList();
+    [ObservableProperty] private string _themeChoice;
+    [ObservableProperty] private string _accentChoice;
+    partial void OnThemeChoiceChanged(string value) => ApplyAppearance();
+    partial void OnAccentChoiceChanged(string value) => ApplyAppearance();
+
+    private void ApplyAppearance()
+    {
+        var s = _main.Settings;
+        s.Theme = Services.ThemeService.Themes.FirstOrDefault(t => Services.ThemeService.ThemeLabel(t) == ThemeChoice) ?? "System";
+        s.Accent = AccentChoice ?? "Windows";
+        Services.ThemeService.Apply(s.Theme, s.Accent);
+        s.Save();
+    }
+
+    [ObservableProperty] private string _owner;
+    [ObservableProperty] private string _repo;
+    [ObservableProperty] private string _branch;
+    [ObservableProperty] private string _newToken = "";
+    [ObservableProperty] private bool _autoSync;
+    [ObservableProperty] private string _exportBase;
+    [ObservableProperty] private string _tokenState;
+    [ObservableProperty] private string _testResult = "";
+    [ObservableProperty] private string _blenderPath;
+    [ObservableProperty] private string _blenderState;
+
+    [RelayCommand]
+    private async Task Test()
+    {
+        var token = NewToken.Length > 0 ? NewToken.Trim() : _main.Settings.GetToken();
+        if (token == null) { TestResult = "Paste a token first."; return; }
+        TestResult = "Checking...";
+        try
+        {
+            var (login, problem) = await new GitHubSync("", "", Branch, token).WhoAmIAsync();
+            if (problem != null) { TestResult = problem; return; }
+            if (Owner.Trim().Length == 0 && login != null) Owner = login;
+            // Every repo the catalogue would go to: the master repo (optional) and each project's own repo.
+            var repos = new List<(string Owner, string Repo)>();
+            if (Owner.Trim().Length > 0 && Repo.Trim().Length > 0) repos.Add((Owner.Trim(), Repo.Trim()));
+            foreach (var p in _main.Settings.Projects.Where(p => p.InCatalogue))
+                if (AssetLibrarian.Core.Sync.CatalogueTargets.Split(p.CatalogueRepo) is { } r && !repos.Contains(r)) repos.Add(r);
+            if (repos.Count == 0)
+            {
+                TestResult = $"The token works (account {login}). No repos to upload to yet: add a master repo here, or a repo for a project on the Projects page.";
+                return;
+            }
+            var lines = new List<string>();
+            foreach (var (o, r) in repos)
+                lines.Add($"{o}/{r}: " + (await new GitHubSync(o, r, Branch, token).CheckAsync() ?? "OK, the token can write to it."));
+            TestResult = string.Join("\n", lines);
+        }
+        catch (Exception ex) { TestResult = "Couldn't reach GitHub: " + ex.Message; }
+    }
+
+    partial void OnNewTokenChanged(string value) =>
+        TokenState = value.Trim().Length > 0 ? "New token typed: click Save to keep it (encrypted for your Windows account)."
+            : _main.Settings.GetToken() != null ? "A token is saved (encrypted for your Windows account)." : "No token saved yet.";
+
+    [RelayCommand]
+    private async Task CreateRepo()
+    {
+        var token = NewToken.Length > 0 ? NewToken.Trim() : _main.Settings.GetToken();
+        if (token == null) { TestResult = "Paste a token first."; return; }
+        if (Owner.Trim().Length == 0 || Repo.Trim().Length == 0) { TestResult = "Fill in your GitHub account and a name for the repo first."; return; }
+        TestResult = "Creating...";
+        try { TestResult = await new GitHubSync(Owner.Trim(), Repo.Trim(), Branch.Trim(), token).CreateRepoAsync() ?? $"Made {Owner.Trim()}/{Repo.Trim()} (private). If your token only covers selected repos, add this one to it. Then Test and Save."; }
+        catch (Exception ex) { TestResult = "Couldn't reach GitHub: " + ex.Message; }
+    }
+
+    [RelayCommand]
+    private void Save()
+    {
+        var s = _main.Settings;
+        s.GitHubOwner = Owner.Trim(); s.GitHubRepo = Repo.Trim(); s.GitHubBranch = Branch.Trim();
+        s.AutoSyncAfterScan = AutoSync; s.UnityExportBase = ExportBase.Trim().TrimEnd('/');
+        s.BlenderPath = BlenderPath.Trim().Trim('"') is { Length: > 0 } bp ? bp : null;
+        if (NewToken.Length > 0) s.SetToken(NewToken);
+        s.Save();
+        Close();
+    }
+
+    [RelayCommand]
+    private void ForgetToken()
+    {
+        _main.Settings.SetToken(null);
+        _main.Settings.Save();
+        TokenState = "Token removed.";
+    }
+}

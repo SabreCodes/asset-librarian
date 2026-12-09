@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>AssetLibrarian.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="AssimpNet" Version="4.1.0" />
+    <PackageReference Include="Pfim" Version="0.11.4" />
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
+    <PackageReference Include="System.IO.Hashing" Version="10.0.15" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AssetLibrarian.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Blender/blend_split.py" LogicalName="blend_split.py" />
+    <EmbeddedResource Include="Blender/blend_pack.py" LogicalName="blend_pack.py" />
+    <EmbeddedResource Include="Organising/Licences/*.txt" LogicalName="licence.%(Filename).txt" />
+    <EmbeddedResource Include="DownloadScripts/*.user.js" LogicalName="script.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

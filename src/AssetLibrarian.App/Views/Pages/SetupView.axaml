@@ -1,0 +1,125 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             x:Class="AssetLibrarian.App.Views.Pages.SetupView">
+  <UserControl.Resources>
+    <FontFamily x:Key="Emoji">Segoe UI Emoji</FontFamily>
+  </UserControl.Resources>
+  <ScrollViewer>
+    <StackPanel Margin="36,28,36,28" Spacing="10" MaxWidth="900">
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <Image Source="avares://AssetLibrarian/Assets/app-icon-256.png" Width="44" Height="44" />
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="Set up Asset Librarian" Classes="title" />
+          <TextBlock Text="{Binding Intro}" Classes="dim" TextWrapping="Wrap" />
+        </StackPanel>
+      </StackPanel>
+
+      <!-- 1. Libraries -->
+      <TextBlock Text="1.  Your asset libraries" Classes="h" Margin="0,14,0,0" />
+      <TextBlock Classes="dim" TextWrapping="Wrap"
+                 Text="A library is a folder that holds your assets. The ★ main one opens when the app starts. You can keep others (for example one per drive) and view them all together. Click a name to rename it." />
+      <Border Classes="card" Padding="4">
+        <Panel MinHeight="70">
+          <TextBlock Text="No libraries yet. Add the folder you already use, or make a new empty one." Classes="dim" Margin="12"
+                     IsVisible="{Binding !Libraries.Count}" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding Libraries}" Margin="8,4">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="28,220,*,Auto" Margin="0,3">
+                  <TextBlock Grid.Column="0" Text="★" IsVisible="{Binding IsMain}" VerticalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" ToolTip.Tip="Main library" />
+                  <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" Margin="12,0,0,0" VerticalAlignment="Center">
+                    <Button Content="★ Make main" IsVisible="{Binding !IsMain}" Command="{Binding $parent[UserControl].DataContext.MakeMainCommand}" CommandParameter="{Binding}" />
+                    <Button Content="Remove" ToolTip.Tip="Only takes it off this list. The folder and its files are not touched." Command="{Binding $parent[UserControl].DataContext.RemoveLibraryCommand}" CommandParameter="{Binding}" />
+                  </StackPanel>
+                  <TextBox Grid.Column="1" Text="{Binding Name}" Margin="0,0,12,0" />
+                  <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Root}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Info}" FontSize="11" Classes="dim" />
+                  </StackPanel>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Panel>
+      </Border>
+      <WrapPanel ItemSpacing="8" LineSpacing="8">
+        <Button Command="{Binding AddExistingLibraryCommand}" Classes="accent"><TextBlock Text="📁 Add a folder I already use…" /></Button>
+        <Button Command="{Binding CreateLibraryCommand}" ToolTip.Tip="Makes an empty 'Asset Library' folder where you choose"><TextBlock Text="➕ Make a new empty library…" /></Button>
+      </WrapPanel>
+
+      <!-- 2. Projects -->
+      <TextBlock Text="2.  Your game projects (optional)" Classes="h" Margin="0,18,0,0" />
+      <TextBlock Classes="dim" TextWrapping="Wrap"
+                 Text="The Unity projects you send assets to (add as many as you like). Pick the project folder: the one that has Assets and ProjectSettings inside. In Unity Hub, click ⋯ next to a project and choose Show in Explorer to find it." />
+      <Border Classes="card" Padding="4">
+        <Panel MinHeight="50">
+          <TextBlock Text="No projects yet. You can add them later in Settings." Classes="dim" Margin="12" IsVisible="{Binding !Projects.Count}" />
+          <ItemsControl ItemsSource="{Binding Projects}" Margin="8,4">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Margin="0,3,0,8" Spacing="4">
+                  <Grid ColumnDefinitions="28,220,*,Auto">
+                    <Button Grid.Column="3" Margin="12,0,0,0" Content="Remove" ToolTip.Tip="Only takes it off this list. The project is not touched." Command="{Binding $parent[UserControl].DataContext.RemoveProjectCommand}" CommandParameter="{Binding}" />
+                    <TextBlock Grid.Column="0" Text="🎮" FontFamily="{StaticResource Emoji}" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" Text="{Binding Name}" Margin="0,0,12,0" />
+                    <TextBlock Grid.Column="2" Text="{Binding UnityPath}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  </Grid>
+                  <StackPanel Orientation="Horizontal" Spacing="8" Margin="28,0,0,0">
+                    <CheckBox Content="It has a GitHub repo" IsChecked="{Binding HasRepo}" ToolTip.Tip="Its asset list (names, sizes, licences; never the files) can go to that repo for your AI agent. Optional." />
+                    <TextBox Text="{Binding Repo}" Watermark="owner/repo, e.g. yourname/your-game" Width="300" IsVisible="{Binding HasRepo}" />
+                    <Button Content="Find it" ToolTip.Tip="Reads the repo from the project's git settings" Command="{Binding $parent[UserControl].DataContext.FindRepoCommand}" CommandParameter="{Binding}" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding RepoNote}" FontSize="11" Classes="dim" Margin="28,0,0,0" IsVisible="{Binding RepoNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Panel>
+      </Border>
+      <WrapPanel ItemSpacing="8">
+        <Button Command="{Binding AddProjectCommand}"><TextBlock Text="🎮 Add a Unity project…" /></Button>
+      </WrapPanel>
+
+      <!-- GitHub, only when a project has a repo -->
+      <StackPanel Spacing="8" IsVisible="{Binding AnyRepo}">
+        <TextBlock Text="Connect GitHub (for the projects with a repo)" Classes="h" Margin="0,18,0,0" />
+        <TextBlock Classes="dim" TextWrapping="Wrap"
+                   Text="The app needs a GitHub token to upload each project's asset list (never the files) to its repo, on a separate branch called asset-catalogue that stays out of your code. You can skip this and do it later in Settings." />
+        <Border Classes="card" Padding="16,12">
+          <StackPanel Spacing="6">
+            <TextBlock Text="Make a token (about 2 minutes)" FontWeight="SemiBold" />
+            <TextBlock TextWrapping="Wrap" Text="1.  Click 'Open GitHub's token page' below and sign in if asked. It fills in the name and the permission for you. (Or on github.com: your profile picture > Settings > Developer settings > Personal access tokens > Fine-grained tokens > Generate new token.)" />
+            <TextBlock TextWrapping="Wrap" Text="2.  Expiration: pick how long it lasts. When it runs out, make a new one and paste it in Settings. Resource owner: you (or the organisation that owns the repos)." />
+            <TextBlock TextWrapping="Wrap" Text="3.  Repository access: choose 'Only select repositories', then pick each project repo listed above (and your master catalogue repo, if you use one)." />
+            <TextBlock TextWrapping="Wrap" Text="4.  Permissions: check that Contents says 'Read and write' (set it if it doesn't). Leave everything else as it is." />
+            <TextBlock TextWrapping="Wrap" Text="5.  Click 'Generate token', then copy it (it starts with github_pat_). GitHub shows it only once." />
+            <TextBlock TextWrapping="Wrap" Text="6.  Paste it below and click Test. It's stored encrypted, so only your Windows account can read it." />
+            <WrapPanel ItemSpacing="8" LineSpacing="8" Margin="0,6,0,0">
+              <Button Command="{Binding OpenTokenPageCommand}"><TextBlock Text="🌐 Open GitHub's token page" /></Button>
+              <TextBox Text="{Binding NewToken}" PasswordChar="●" Watermark="Paste the token here" Width="320" />
+              <Button Command="{Binding TestGitHubCommand}" Content="Test" />
+            </WrapPanel>
+            <TextBlock Text="{Binding TokenState}" FontSize="12" Classes="dim" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding GitHubResult}" TextWrapping="Wrap" IsVisible="{Binding GitHubResult, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <!-- 3. Next -->
+      <TextBlock Text="3.  What do you want to do first?" Classes="h" Margin="0,18,0,0" />
+      <StackPanel Spacing="4">
+        <RadioButton GroupName="next" IsChecked="{Binding NextImport}" Content="Import archives or downloads (zips, rars, 7z, .unitypackages)" />
+        <RadioButton GroupName="next" IsChecked="{Binding NextScan}" Content="Scan my library so I can browse it" />
+        <RadioButton GroupName="next" IsChecked="{Binding NextBrowse}" Content="Just open the app" />
+      </StackPanel>
+
+      <TextBlock Text="{Binding Message}" Foreground="{DynamicResource SystemFillColorCautionBrush}" TextWrapping="Wrap"
+                 IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,12,0,0">
+        <Button Command="{Binding FinishCommand}" Classes="accent big" IsEnabled="{Binding CanFinish}"><TextBlock Text="✔ Finish setup" /></Button>
+        <Button Command="{Binding DismissCommand}" Classes="big" Content="Cancel" IsVisible="{Binding !IsFirstRun}" />
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

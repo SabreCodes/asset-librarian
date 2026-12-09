@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AssetLibrarian.App.Views.Pages.DeleteReviewView">
+  <DockPanel Margin="28,20,28,20">
+    <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
+      <Button Content="← Back" Command="{Binding DismissCommand}" ToolTip.Tip="Leave without moving or deleting anything" />
+      <TextBlock Text="{Binding Source, StringFormat=Suggested deletions from {0}}" Classes="title" FontSize="24" />
+      <TextBlock TextWrapping="Wrap" Classes="dim" Text="Nothing is ticked until you tick it. Ticked files are MOVED to the _ToDelete folder on the same drive (instant, and Undo puts them back). Permanent deletion is a separate step at the bottom." />
+      <TextBlock Text="{Binding TickedText}" FontWeight="SemiBold" />
+    </StackPanel>
+    <Border DockPanel.Dock="Bottom" Classes="danger" Margin="0,12,0,0">
+      <StackPanel Spacing="6">
+        <TextBlock Text="⚠ Permanently delete what is in _ToDelete" FontWeight="SemiBold" />
+        <TextBlock Text="{Binding QuarantineText}" />
+        <TextBlock TextWrapping="Wrap" Text="This cannot be undone and the files do not go to the Recycle Bin. Type DELETE (capitals) to enable the button." />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBox Width="160" Text="{Binding ConfirmWord}" Watermark="type DELETE" />
+          <Button Content="Delete permanently" Command="{Binding EmptyQuarantineCommand}" IsEnabled="{Binding ConfirmWord, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0" HorizontalAlignment="Right">
+      <Button Content="Tick all" Command="{Binding TickAllCommand}" />
+      <Button Content="Untick all" Command="{Binding UntickAllCommand}" />
+      <Button Content="Move ticked to _ToDelete" Command="{Binding MoveTickedCommand}" Classes="accent" />
+    </StackPanel>
+    <Border Classes="card" Padding="4">
+      <Panel>
+        <TextBlock Text="No suggestions in this list." Classes="dim" Margin="12" IsVisible="{Binding !Items.Count}" />
+        <ListBox ItemsSource="{Binding Items}" Background="Transparent">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Grid ColumnDefinitions="Auto,*,90,260">
+                <CheckBox Grid.Column="0" IsChecked="{Binding Approved}" IsEnabled="{Binding CanTick}" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1">
+                  <TextBlock Text="{Binding Path}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Reason}" Classes="dim" FontSize="12" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding Size}" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="3" Text="{Binding StatusText}" Classes="warn" VerticalAlignment="Center" TextWrapping="Wrap" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Panel>
+    </Border>
+  </DockPanel>
+</UserControl>

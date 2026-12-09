@@ -1,0 +1,1305 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using AssetLibrarian.App.Services;
+using AssetLibrarian.Core.Export;
+using AssetLibrarian.Core.Model;
+using AssetLibrarian.Core.Organising;
+using AssetLibrarian.Core.Preview;
+using AssetLibrarian.Core.Scanning;
+using AssetLibrarian.Core.Sync;
+
+namespace AssetLibrarian.App.ViewModels;
+
+public partial class MainViewModel : ObservableObject, IModelPreviewTarget
+{
+    public const int MaxListed = 20000;
+    public const int MaxTiles = 1500;
+
+    public AppSettings Settings { get; private set; } = new();
+    /// <summary>The one open library. Null while "All libraries" is shown (tools that change files need one library).</summary>
+    public LibraryPaths? Paths { get; private set; }
+    public Catalogue? Catalogue { get; private set; }
+    private RelationFinder? _relations => _views.Count == 1 ? _views[0].Relations : null;
+    private readonly List<LibraryView> _views = new();
+    private LibraryView? Single => Paths == null ? null : _views.FirstOrDefault();
+    private CancellationTokenSource? _cts;
+    private readonly AudioPlayer _audio = new();
+    private readonly SemaphoreSlim _thumbGate = new(2);
+    private PreviewModel? _model;
+    private readonly ModelCamera _camera = new();
+
+    /// <summary>"v0.1.42": the release this build came from (local builds show v0.1.0).</summary>
+    public string AppVersion => Version;
+    public static string Version { get; } = "v" + ((System.Reflection.AssemblyInformationalVersionAttribute?)Attribute.GetCustomAttribute(
+        typeof(MainViewModel).Assembly, typeof(System.Reflection.AssemblyInformationalVersionAttribute)))?.InformationalVersion.Split('+')[0];
+
+    /// <summary>Set by the window: opens dialogs and pickers.</summary>
+    public IUiHost? Ui { get; set; }
+
+    public ObservableCollection<PackItem> Packs { get; } = new();
+    public ObservableCollection<AssetItem> Assets { get; } = new();
+    public ObservableCollection<AssetItem> Related { get; } = new();
+    public List<string> KindFilters { get; } = new[] { "All kinds" }.Concat(Enum.GetNames<AssetKind>().Where(n => n != "Other").Order()).Append("Other").ToList();
+    public List<AssetItem> Selection { get; } = new();
+
+    [ObservableProperty] private string _libraryRoot = "(no library chosen)";
+    [ObservableProperty] private string _status = "Choose your asset library folder to start.";
+    [ObservableProperty] private double _progress;
+    [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private bool _isIndeterminate;
+    [ObservableProperty] private string _searchText = "";
+    [ObservableProperty] private string _selectedKind = "All kinds";
+    [ObservableProperty] private bool _includePackageContents = true;
+    [ObservableProperty] private bool _showTiles;
+    [ObservableProperty] private string _packFilter = "";
+    [ObservableProperty] private PackItem? _selectedPack;
+    [ObservableProperty] private AssetItem? _current;
+    [ObservableProperty] private Bitmap? _previewImage;
+    [ObservableProperty] private string? _previewText;
+    [ObservableProperty] private string _details = "";
+    [ObservableProperty] private string _relatedNotes = "";
+    [ObservableProperty] private bool _isModelPreview;
+    [ObservableProperty] private bool _isAudioPreview;
+    [ObservableProperty] private bool _isPlaying;
+    [ObservableProperty] private string _resultCount = "";
+    [ObservableProperty] private string _selectionText = "";
+    [ObservableProperty] private string _unityProjectText = "(none)";
+
+    // Libraries
+    public ObservableCollection<LibraryChoice> LibraryChoices { get; } = new();
+    [ObservableProperty] private LibraryChoice? _selectedLibrary;
+    private bool _switchingLibrary;
+    /// <summary>Show models without the textures/materials they use (those appear under Related).</summary>
+    [ObservableProperty] private bool _baseAssetsOnly = true;
+    // Tags for the selected asset
+    [ObservableProperty] private string _editTags = "";
+    [ObservableProperty] private string _suggestedTags = "";
+
+    // Pack editor
+    [ObservableProperty] private bool _packEditable;
+    [ObservableProperty] private string _editName = "";
+    [ObservableProperty] private string _editVendor = "";
+    [ObservableProperty] private string _editLicence = "";
+    [ObservableProperty] private string _editDomain = "";
+    [ObservableProperty] private string _editNotes = "";
+    public string[] Domains => PackDetector.Domains;
+
+    public void Initialise()
+    {
+        Settings = AppSettings.Load();
+        ThemeService.Apply(Settings.Theme, Settings.Accent);
+        ShortcutService.ApplySaved(Settings.DesktopShortcut, Settings.StartMenuShortcut);
+        UnityProjectText = Settings.UnityProject ?? "(none)";
+        RefreshProjectChoices();
+        _audio.Stopped += () => Dispatcher.UIThread.Post(() => IsPlaying = false);
+        if (Settings.ViewAllLibraries && Settings.Libraries.Count > 1) OpenAllLibraries();
+        else if (Settings.LibraryRoot != null && Directory.Exists(Settings.LibraryRoot)) OpenLibrary(Settings.LibraryRoot);
+        else RefreshLibraryChoices();
+    }
+
+    // ---------- First-run setup ----------
+
+    /// <summary>Shown on first start (and from Settings): libraries, Unity projects, what to do first.</summary>
+    [RelayCommand]
+    public async Task RunSetup()
+    {
+        if (Ui == null) return;
+        // Setup can switch the open library, which must not happen under a running scan, import or tidy-up.
+        if (IsBusy) { Status = "Wait for the current job to finish (or cancel it), then open setup."; return; }
+        await Ui.ShowSetup(new SetupViewModel(this));
+    }
+
+    /// <summary>Called by the setup page after it saved the settings.</summary>
+    public void FinishSetup(string next)
+    {
+        if (IsBusy) { Status = "Setup saved. It takes effect when the current job finishes; restart the app if the library doesn't switch."; return; }
+        _views.Clear(); Paths = null; Catalogue = null;
+        if (Settings.LibraryRoot != null) OpenLibrary(Settings.LibraryRoot);
+        UnityProjectText = Settings.UnityProject ?? "(none)";
+        RefreshProjectChoices();
+        switch (next)
+        {
+            case "import": Ui?.Navigate("import"); Status = "Setup saved. Choose the folder with your downloads or archives to import."; break;
+            case "scan": Ui?.Navigate("library"); if (Catalogue == null) ScanCommand.Execute(null); break;
+            default: Ui?.Navigate("library"); break;
+        }
+    }
+
+    private void RefreshLibraryChoices()
+    {
+        _switchingLibrary = true;
+        LibraryChoices.Clear();
+        foreach (var l in Settings.Libraries) LibraryChoices.Add(new LibraryChoice(l, l.Name));
+        if (Settings.Libraries.Count > 1) LibraryChoices.Add(new LibraryChoice(null, $"All libraries ({Settings.Libraries.Count})"));
+        SelectedLibrary = Paths == null && _views.Count > 1 ? LibraryChoices.LastOrDefault()
+            : LibraryChoices.FirstOrDefault(c => c.Entry != null && Paths != null && AppSettings.SamePath(c.Entry.Root, Paths.Root));
+        _switchingLibrary = false;
+    }
+
+    partial void OnSelectedLibraryChanged(LibraryChoice? value)
+    {
+        if (_switchingLibrary || value == null || IsBusy) return;
+        if (value.Entry == null) OpenAllLibraries();
+        else OpenLibrary(value.Entry.Root);
+    }
+
+    private static LibraryView LoadView(LibraryEntry e, Action<string>? onError = null)
+    {
+        var v = new LibraryView(e);
+        try
+        {
+            v.Catalogue = Directory.Exists(e.Root) ? CatalogueStore.Load(v.Paths) : null;
+            // Catalogues saved by older versions can split one pack into several (folder, .unitypackage, source zip).
+            v.Catalogue?.RekeyPacks();
+        }
+        catch (Exception ex) { onError?.Invoke($"Couldn't read the saved catalogue of {e.Name} ({ex.Message}). Scan it again."); }
+        v.Rebuild();
+        return v;
+    }
+
+    public void OpenLibrary(string root)
+    {
+        var entry = Settings.AddLibrary(root);
+        Settings.LibraryRoot = entry.Root;
+        Settings.ViewAllLibraries = false;
+        Settings.Save();
+        _views.Clear();
+        var view = LoadView(entry, e => Status = e);
+        _views.Add(view);
+        Paths = view.Paths;
+        Catalogue = view.Catalogue;
+        LibraryRoot = Paths.Root;
+        RefreshLibraryChoices();
+        AfterCatalogueChanged();
+        Status = Catalogue == null
+            ? $"Library '{entry.Name}' chosen. Click Scan to index it (the first scan reads every .unitypackage once, later scans are quick)."
+            : $"{entry.Name}: {Catalogue.Assets.Count:N0} items in {Catalogue.Packs.Count} packs. Last scan {Catalogue.LastScanUtc.ToLocalTime():g}.";
+    }
+
+    /// <summary>Shows every library together. Browsing, previews and projects work; tools that move files need one library.</summary>
+    public void OpenAllLibraries()
+    {
+        Settings.ViewAllLibraries = true;
+        Settings.Save();
+        _views.Clear();
+        foreach (var e in Settings.Libraries) _views.Add(LoadView(e, err => Status = err));
+        foreach (var v in _views) v.ShowName = true;
+        Paths = null; Catalogue = null;
+        LibraryRoot = string.Join("  ·  ", Settings.Libraries.Select(l => l.Root));
+        RefreshLibraryChoices();
+        AfterCatalogueChanged();
+        Status = $"All {_views.Count} libraries: {_views.Sum(v => v.Catalogue?.Assets.Count ?? 0):N0} items. Pick one library to tidy, import or split.";
+    }
+
+    [RelayCommand]
+    private async Task AddLibrary()
+    {
+        if (Ui == null) return;
+        var folder = await Ui.PickFolder("Choose another asset library folder (an existing one, or an empty folder for a new library)");
+        if (folder == null) return;
+        OpenLibrary(folder);
+    }
+
+    [RelayCommand]
+    private void RemoveLibraryFromList()
+    {
+        if (Paths == null) { Status = "Pick the library to remove from the list first."; return; }
+        var e = Settings.Libraries.FirstOrDefault(l => AppSettings.SamePath(l.Root, Paths.Root));
+        if (e == null) return;
+        Settings.Libraries.Remove(e);
+        Settings.Save();
+        Status = $"Removed '{e.Name}' from the list. Nothing on disk was touched; add it again any time.";
+        if (Settings.Libraries.Count > 0) OpenLibrary(Settings.Libraries[0].Root);
+        else { _views.Clear(); Paths = null; Catalogue = null; LibraryRoot = "(no library chosen)"; Settings.LibraryRoot = null; Settings.Save(); RefreshLibraryChoices(); AfterCatalogueChanged(); }
+    }
+
+    /// <summary>Tools that move or change files work on one library at a time.</summary>
+    private bool NeedOneLibrary()
+    {
+        if (Paths != null && Catalogue != null) return true;
+        Status = _views.Count > 1 ? "Pick one library (not All libraries) from the library menu to do this." : "Scan first.";
+        return false;
+    }
+
+    private void AfterCatalogueChanged()
+    {
+        if (Single is { } v) { v.Catalogue = Catalogue; v.Rebuild(); }
+        RefreshPacks();
+        ApplyFilter();
+    }
+
+    // ---------- Library and scanning ----------
+
+    [RelayCommand]
+    private async Task ChooseLibrary()
+    {
+        if (Ui == null) return;
+        var folder = await Ui.PickFolder("Choose your asset library folder");
+        if (folder == null) return;
+        Settings.LibraryRoot = folder;
+        Settings.Save();
+        OpenLibrary(folder);
+    }
+
+    [RelayCommand]
+    private async Task Scan()
+    {
+        if (Paths == null && _views.Count > 1)
+        {
+            await RunBusy("Scanning all libraries", async ct =>
+            {
+                foreach (var v in _views)
+                {
+                    if (!Directory.Exists(v.Paths.Root)) continue;
+                    var previous = v.Catalogue;
+                    v.Catalogue = await Task.Run(() => new Scanner(v.Paths.Root).Scan(previous, MakeProgress(), ct), ct);
+                    await Task.Run(() => CatalogueStore.Save(v.Paths, v.Catalogue!), ct);
+                    v.Rebuild();
+                }
+                AfterCatalogueChanged();
+                Status = $"Scanned {_views.Count} libraries: {_views.Sum(v => v.Catalogue?.Assets.Count ?? 0):N0} items.";
+            });
+            return;
+        }
+        if (Paths == null) { await ChooseLibrary(); if (Paths == null) return; }
+        await RunBusy("Scanning", async ct =>
+        {
+            var progress = MakeProgress();
+            var previous = Catalogue;
+            var cat = await Task.Run(() => new Scanner(Paths!.Root).Scan(previous, progress, ct), ct);
+            await Task.Run(() => CatalogueStore.Save(Paths!, cat), ct);
+            Catalogue = cat;
+            AfterCatalogueChanged();
+            Status = $"Scan done: {cat.Assets.Count(a => !a.IsInContainer):N0} files, {cat.Assets.Count(a => a.IsInContainer):N0} items inside packages, {cat.Packs.Count} packs.";
+            if (Settings.AutoSyncAfterScan && Settings.GetToken() != null) await SyncCore(ct, quiet: true);
+        });
+    }
+
+    [RelayCommand]
+    private void Cancel() => _cts?.Cancel();
+
+    internal async Task RunBusy(string what, Func<CancellationToken, Task> work)
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        IsIndeterminate = true;
+        Progress = 0;
+        Status = what + "...";
+        _cts = new CancellationTokenSource();
+        try { await work(_cts.Token); }
+        catch (OperationCanceledException) { Status = what + " cancelled. Nothing was half-done: finished steps are saved and undoable."; }
+        catch (Exception ex) { Status = what + " failed: " + ex.Message; Debug.WriteLine(ex); }
+        finally
+        {
+            IsBusy = false;
+            IsIndeterminate = false;
+            Progress = 0;
+            _cts.Dispose();
+            _cts = null;
+        }
+    }
+
+    private IProgress<ScanProgress> MakeProgress()
+    {
+        var last = DateTime.MinValue;
+        return new Progress<ScanProgress>(p =>
+        {
+            if ((DateTime.Now - last).TotalMilliseconds < 100 && p.Done != p.Total) return;
+            last = DateTime.Now;
+            IsIndeterminate = p.Total == 0;
+            Progress = p.Total == 0 ? 0 : 100.0 * p.Done / p.Total;
+            Status = p.Total == 0 ? $"{p.Stage}..." : $"{p.Stage} {p.Done:N0}/{p.Total:N0}: {p.Current}";
+        });
+    }
+
+    // ---------- Browsing ----------
+
+    partial void OnSearchTextChanged(string value) => ApplyFilter();
+    partial void OnSelectedKindChanged(string value) => ApplyFilter();
+    partial void OnIncludePackageContentsChanged(bool value) => ApplyFilter();
+    partial void OnShowTilesChanged(bool value) => ApplyFilter();
+    partial void OnBaseAssetsOnlyChanged(bool value) => ApplyFilter();
+    partial void OnPackFilterChanged(string value) => RefreshPacks();
+    partial void OnSelectedPackChanged(PackItem? value)
+    {
+        LoadPackEditor(value?.Info);
+        ApplyFilter();
+    }
+
+    private void RefreshPacks()
+    {
+        var keep = SelectedPack?.Info?.Key;
+        var keepView = SelectedPack?.View;
+        Packs.Clear();
+        var all = _views.Where(v => v.Catalogue != null).SelectMany(v => v.Catalogue!.Packs.Where(p => !PackDetector.InQuarantine(p.Key)).Select(p => (v, p))).ToList();
+        if (all.Count == 0 && _views.All(v => v.Catalogue == null)) return;
+        Packs.Add(new PackItem(null, $"All packs ({all.Count})"));
+        foreach (var (v, p) in all.OrderBy(x => x.p.Domain).ThenBy(x => x.p.Vendor).ThenBy(x => x.p.Name))
+        {
+            if (PackFilter.Length > 0 && !(p.Name + " " + p.Vendor + " " + p.Key).Contains(PackFilter, StringComparison.OrdinalIgnoreCase)) continue;
+            Packs.Add(new PackItem(p, p.Name, v));
+        }
+        SelectedPack = Packs.FirstOrDefault(p => p.Info?.Key == keep && p.View == keepView) ?? Packs.FirstOrDefault();
+    }
+
+    private void ApplyFilter()
+    {
+        Assets.Clear();
+        if (_views.All(v => v.Catalogue == null)) { ResultCount = ""; return; }
+        var words = string.IsNullOrWhiteSpace(SearchText) ? Array.Empty<string>() : SearchText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        bool kindSet = SelectedKind != "All kinds" && Enum.TryParse<AssetKind>(SelectedKind, out _);
+        var kind = kindSet ? Enum.Parse<AssetKind>(SelectedKind) : AssetKind.Other;
+        var all = new List<(AssetRecord A, LibraryView V)>();
+        int hidden = 0;
+        foreach (var v in _views.Where(v => v.Catalogue != null))
+        {
+            if (SelectedPack?.View is { } pv && pv != v) continue;
+            // Files in _ToDelete are on their way out: the Delete list page deals with them, browsing doesn't show them.
+            IEnumerable<AssetRecord> q = v.Catalogue!.Assets.Where(a => !PackDetector.InQuarantine(a.Path));
+            if (SelectedPack?.Info is { } pi) q = q.Where(a => a.PackKey.Equals(pi.Key, StringComparison.OrdinalIgnoreCase));
+            if (!IncludePackageContents) q = q.Where(a => !a.IsInContainer);
+            if (kindSet) q = q.Where(a => a.Kind == kind);
+            // Name, path and tags: matching the pack name too would return every file in a pack. Tags match broad or specific ("vehicle", "car").
+            if (words.Length > 0)
+                q = q.Where(a => words.All(w => a.Name.Contains(w, StringComparison.OrdinalIgnoreCase)
+                                                || (a.InnerPath ?? a.Path).Contains(w, StringComparison.OrdinalIgnoreCase)
+                                                || a.Tags.Any(t => Tags.Matches(t, w))));
+            foreach (var a in q)
+            {
+                // Models only: just 3D models (and .blend files, plus the packages themselves). A model's textures and
+                // materials are in its Related list.
+                // Picking a kind in the dropdown wins, so "Texture" still lists textures with the button on.
+                if (BaseAssetsOnly && !kindSet && !IsModelLike(a)) { hidden++; continue; }
+                all.Add((a, v));
+            }
+        }
+        int cap = ShowTiles ? MaxTiles : MaxListed;
+        var packIndex = _views.ToDictionary(v => v, v => v.Catalogue?.PackIndex() ?? new());
+        foreach (var (a, v) in all.Take(cap)) Assets.Add(new AssetItem(a, packIndex[v].GetValueOrDefault(a.PackKey), v));
+        ResultCount = (all.Count > cap ? $"{all.Count:N0} matches, showing the first {cap:N0} (narrow the search)" : $"{all.Count:N0} items") +
+                      (hidden > 0 ? $" · {hidden:N0} other files hidden by Models only (textures, materials, prefabs...)" : "");
+    }
+
+    /// <summary>What "Models only" keeps: meshes, .blend files, and the packages/archives themselves (click one to look inside).</summary>
+    internal static bool IsModelLike(AssetRecord a) =>
+        a.Kind == AssetKind.Model || a.Extension.Equals(".blend", StringComparison.OrdinalIgnoreCase)
+        || !a.IsInContainer && a.Kind is AssetKind.UnityPackage or AssetKind.Archive;
+
+    public void OnSelectionChanged(IEnumerable<AssetItem> selected)
+    {
+        Selection.Clear();
+        Selection.AddRange(selected);
+        SelectionText = Selection.Count switch
+        {
+            0 => "",
+            1 => "1 selected",
+            _ => $"{Selection.Count} selected ({CatalogueExporter.Bytes(Selection.Sum(s => s.Record.Size))})",
+        };
+        var last = Selection.LastOrDefault();
+        if (last != Current) Current = last;
+    }
+
+    partial void OnCurrentChanged(AssetItem? value) => _ = ShowPreview(value);
+
+    /// <summary>Set while a .unitypackage, zip, rar or 7z is selected in the Library: its contents and previews.</summary>
+    [ObservableProperty] private PackageContentsViewModel? _packageContents;
+
+    private async Task ShowPreview(AssetItem? item)
+    {
+        _audio.Stop();
+        IsPlaying = false;
+        PreviewImage = null; PreviewText = null; IsModelPreview = false; IsAudioPreview = false; _model = null; PackageContents = null;
+        ClearColoursAndShapes();
+        IsBlendSelected = item != null && !item.Record.IsInContainer && item.Record.Extension == ".blend";
+        Related.Clear(); RelatedNotes = "";
+        EditTags = item == null ? "" : string.Join(", ", item.Record.Tags);
+        SuggestedTags = item == null ? "" : string.Join(", ", TagSuggester.Suggest(item.Record, item.Pack?.Name).Where(t => !item.Record.Tags.Contains(t)));
+        var view = item?.View;
+        if (item == null || view == null) { Details = ""; return; }
+        var paths = view.Paths;
+
+        var a = item.Record;
+        Details = DescribeAsset(item);
+        if (view.Relations != null && view.Catalogue != null)
+        {
+            var packs = view.Catalogue.PackIndex();
+            var byId = view.Catalogue.Assets.ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            void Add(AssetRecord r) { if (!PackDetector.InQuarantine(r.Path) && seen.Add(r.Id)) Related.Add(new AssetItem(r, packs.GetValueOrDefault(r.PackKey), view)); }
+            if (item.Group is { } g)
+            {
+                foreach (var id in g.RelatedIds.Concat(g.Variants?.SelectMany(x => x.TextureIds) ?? Enumerable.Empty<string>()))
+                    if (byId.TryGetValue(id, out var r)) Add(r);
+            }
+            var rel = view.Relations.Find(a);
+            foreach (var r in rel.Required) Add(r);
+            int groupCount = Related.Count;
+            foreach (var r in rel.Suggested.Take(60)) Add(r);
+            RelatedNotes = (item.Group != null ? $"{groupCount} file(s) go with it when you send it to a project. " : $"{rel.Required.Count} needed. ") +
+                           (rel.Suggested.Count > 0 ? $"{rel.Suggested.Count} suggested. " : "") + string.Join(" ", rel.Notes);
+        }
+
+        var ext = a.Extension;
+        if (a.Kind is AssetKind.UnityPackage or AssetKind.Archive && !a.IsInContainer)
+        {
+            // What's inside, with previews. The package is only read.
+            var pkg = paths.Full(a.Path);
+            var pc = new PackageContentsViewModel(() => Task.FromResult<string?>(File.Exists(pkg) ? pkg : null),
+                Path.Combine(paths.TempDir, "package-preview", Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(pkg + "|" + a.Size)))[..16]));
+            PackageContents = pc;
+            await pc.LoadAsync();
+            return;
+        }
+        bool image = Classifier.IsPreviewableImage(ext), model = Classifier.IsPreviewableModel(ext), audio = a.Kind == AssetKind.Audio, text = Classifier.IsText(ext) || ext is ".xlsx";
+        if (!(image || model || audio || text)) return;
+
+        try
+        {
+            if (a.IsInContainer) Status = "Pulling the file out of its package for preview...";
+            var file = await Task.Run(() => ContainerAccess.LocalFile(a, paths));
+            if (file == null || item != Current) return;
+
+            if (image)
+                PreviewImage = await Task.Run(() => BitmapHelper.Load(file));
+            else if (model)
+            {
+                var m = await Task.Run(() => ModelPreview.Load(file));
+                var options = await Task.Run(() => AttachTextures(m, a, view));
+                if (item != Current) return;
+                _model = m; _camera.Reset();
+                SetTextureChoices(options, view);
+                _modelTextures = m.Meshes.Select(x => x.Texture).ToList();
+                HasModelTextures = _modelTextures.Any(t => t != null);
+                if (!ShowTextures) foreach (var mesh in m.Meshes) mesh.Texture = null;
+                IsModelPreview = true;
+                SetupColoursAndShapes(item.Group);
+                RenderModel();
+                if (item.Group?.Colours is { Count: > 1 } cs) Details += $"\n🎨 {cs.Count} colours from one texture sheet (one mesh; in Unity one material per colour)";
+                if (item.Group?.Shapes is { Count: > 0 } shs) Details += $"\nShapes: Main, {string.Join(", ", shs.Select(x => x.Name))}";
+                Details += $"\nMesh: {m.Triangles:N0} triangles, {m.Vertices:N0} vertices, {m.Meshes.Count} parts, {m.Materials} materials" +
+                           (m.Bones > 0 ? $", rigged ({m.Bones} bone links)" : "") + (m.Animations > 0 ? $", {m.Animations} animation clip(s)" : "") +
+                           (m.TextureNames.Count > 0 ? "\nTextures it asks for: " + string.Join(", ", m.TextureNames.Distinct()) : "");
+            }
+            else if (audio)
+            {
+                IsAudioPreview = true;
+                var (peaks, facts) = await Task.Run(() => AudioPlayer.Describe(file, 600));
+                if (item != Current) return;
+                if (peaks != null) PreviewImage = BitmapHelper.ToBitmap(Waveform.Render(peaks, 600, 160));
+                Details += facts != null ? "\nSound: " + facts : "\nThe app can't read this kind of sound file, so there's no waveform.";
+                if (!_audio.IsSupported) Details += "\n(Sound playback works on Windows.)";
+            }
+            else if (text)
+                PreviewText = await Task.Run(() => ext == ".xlsx" ? XlsxText.Read(file) : ReadHead(file));
+            if (a.IsInContainer) Status = "Ready.";
+        }
+        catch (Exception ex)
+        {
+            Details += "\nPreview failed: " + ex.Message;
+        }
+    }
+
+    private static string ReadHead(string file)
+    {
+        using var sr = new StreamReader(file);
+        var buf = new char[20000];
+        int n = sr.Read(buf, 0, buf.Length);
+        return new string(buf, 0, n) + (sr.EndOfStream ? "" : "\n...");
+    }
+
+    /// <summary>Puts textures on the model's meshes and returns the colour textures you can swap between.</summary>
+    private static List<(string Name, AssetRecord Texture)> AttachTextures(PreviewModel m, AssetRecord a, LibraryView view)
+    {
+        var options = new List<(string Name, AssetRecord Texture)>();
+        if (view.Relations == null || view.Catalogue == null) return options;
+        var paths = view.Paths;
+        var rel = view.Relations.Find(a);
+        var textures = rel.Required.Concat(rel.Suggested).Where(r => r.Kind == AssetKind.Texture).ToList();
+        var byId = view.Catalogue.Assets.ToDictionary(x => x.Id, StringComparer.OrdinalIgnoreCase);
+        var known = view.Groups?.GroupFor(a.Id)?.MapKinds;
+        // A map found by how it looks at import (generic file name) is never used as the colour texture.
+        bool IsColour(AssetRecord t) => known?.ContainsKey(t.Id) != true && TextureGuess.LooksLikeColour(t.Name);
+        // A saved group knows its textures for sure: use those first (the first variant when there are choices).
+        if (view.Groups?.GroupFor(a.Id) is { } g)
+        {
+            var groupTex = g.RelatedIds.Concat(g.Variants?.FirstOrDefault()?.TextureIds ?? new()).Select(id => byId.GetValueOrDefault(id))
+                .Where(r => r is { Kind: AssetKind.Texture }).Select(r => r!).ToList();
+            textures = groupTex.Concat(textures.Where(t => !groupTex.Contains(t))).ToList();
+            foreach (var v in g.Variants ?? new())
+                if (v.TextureIds.Select(id => byId.GetValueOrDefault(id)).FirstOrDefault(r => r != null && IsColour(r)) is { } vt)
+                    options.Add((v.Name, vt));
+        }
+        foreach (var t in textures.Where(t => IsColour(t) && Classifier.IsPreviewableImage(t.Extension)))
+            if (!options.Any(o => o.Texture.Id == t.Id)) options.Add((t.Name, t));
+        var cache = new Dictionary<string, Pixels?>();
+        Pixels? Get(AssetRecord t)
+        {
+            if (cache.TryGetValue(t.Id, out var px)) return px;
+            try { var f = ContainerAccess.LocalFile(t, paths); px = f == null ? null : BitmapHelper.LoadPixels(f); }
+            catch (Exception) { px = null; }
+            return cache[t.Id] = px;
+        }
+        // A Synty MaterialList says for sure which colour texture the model uses (the FBX may name an effect map).
+        // That texture can live in another pack (e.g. POLYGON Generic), so look in the whole library if it's not nearby.
+        // Each mesh can use a different texture, so the list is asked per mesh.
+        var listed = ListedTextures(a, view, textures, m.Meshes);
+        foreach (var t in listed.Values.Distinct().Reverse())
+            if (t != null && !options.Any(o => o.Texture.Id == t.Id)) options.Insert(0, (t.Name, t));
+        // Otherwise the texture the material names; otherwise the first colour texture.
+        var fallback = listed.Values.FirstOrDefault(t => t != null) ?? textures.FirstOrDefault(IsColour);
+        foreach (var mesh in m.Meshes)
+        {
+            var named = mesh.TextureName == null ? null : textures.FirstOrDefault(t => t.Name.Equals(mesh.TextureName, StringComparison.OrdinalIgnoreCase));
+            var pick = listed.GetValueOrDefault(mesh) ?? (named != null && IsColour(named) ? named : fallback);
+            if (pick != null) mesh.Texture = Get(pick);
+        }
+        return options.Count > 1 ? options : new();
+    }
+
+    /// <summary>
+    /// For each mesh, the colour texture a Synty "MaterialList_*.txt" in the model's pack names for it (by mesh name,
+    /// else by the model's name): found among the model's related textures, then in its pack, then anywhere in the
+    /// library. Meshes the list doesn't name are left out.
+    /// </summary>
+    private static Dictionary<PreviewMesh, AssetRecord?> ListedTextures(AssetRecord a, LibraryView view, List<AssetRecord> nearby, List<PreviewMesh> meshes)
+    {
+        var result = new Dictionary<PreviewMesh, AssetRecord?>();
+        var cat = view.Catalogue!;
+        var lists = cat.Assets.Where(x => !x.IsInContainer && MaterialList.IsMaterialList(x.Name)
+                                          && (x.PackKey == a.PackKey && a.PackKey.Length > 0
+                                              || a.Path.StartsWith((Path.GetDirectoryName(x.Path)?.Replace('\\', '/') ?? "\0") + "/", StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        var found = new Dictionary<string, AssetRecord?>(StringComparer.OrdinalIgnoreCase);
+        AssetRecord? Find(string name)
+        {
+            if (found.TryGetValue(name, out var r)) return r;
+            bool Match(AssetRecord t) => t.Kind == AssetKind.Texture && t.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+                                         && !PackDetector.InQuarantine(t.Path) && Classifier.IsPreviewableImage(t.Extension);
+            return found[name] = nearby.FirstOrDefault(Match)
+                   ?? cat.Assets.FirstOrDefault(t => Match(t) && t.PackKey == a.PackKey)
+                   ?? cat.Assets.Where(t => Match(t) && !t.IsInContainer).OrderBy(t => t.Path.Length).FirstOrDefault()
+                   ?? cat.Assets.FirstOrDefault(Match);
+        }
+        foreach (var l in lists)
+        {
+            Dictionary<string, List<string>> map;
+            try { map = MaterialList.Parse(File.ReadAllText(view.Paths.Full(l.Path))); }
+            catch (Exception) { continue; }
+            if (!MaterialList.Covers(map, a.Name, meshes.SelectMany(x => new[] { x.MeshName, x.NodeName }))) continue;
+            foreach (var mesh in meshes)
+                if (MaterialList.TextureFor(map, a.Name, mesh.MeshName, mesh.NodeName) is { } name && Find(name) is { } t)
+                    result[mesh] = t;
+            break;
+        }
+        return result;
+    }
+
+    private List<Pixels?>? _modelTextures;
+    private LibraryView? _modelView;
+    private List<(string Name, AssetRecord Texture)> _textureOptions = new();
+    /// <summary>Show the model with its textures, or plain grey to see the shape.</summary>
+    [ObservableProperty] private bool _showTextures = true;
+    [ObservableProperty] private bool _hasModelTextures;
+    /// <summary>Colour textures (or saved variants) the preview can swap between. Empty when there's only one.</summary>
+    public ObservableCollection<string> ModelTextureChoices { get; } = new();
+    [ObservableProperty] private string? _modelTexture;
+    [ObservableProperty] private bool _hasTextureChoices;
+    private const string AutoTexture = "As the model sets it";
+
+    private void SetTextureChoices(List<(string Name, AssetRecord Texture)> options, LibraryView view)
+    {
+        _textureOptions = options; _modelView = view;
+        ModelTextureChoices.Clear();
+        if (options.Count > 1) { ModelTextureChoices.Add(AutoTexture); foreach (var o in options) ModelTextureChoices.Add(o.Name); }
+        HasTextureChoices = ModelTextureChoices.Count > 0;
+        _modelTexture = HasTextureChoices ? AutoTexture : null;
+        OnPropertyChanged(nameof(ModelTexture));
+    }
+
+    partial void OnModelTextureChanged(string? value)
+    {
+        if (_model == null || _modelTextures == null || value == null || _modelView is not { } view) return;
+        var model = _model;
+        if (value == AutoTexture)
+        {
+            _ = Task.Run(() => AttachTextures(model, Current!.Record, view)).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (_model != model) return;
+                _modelTextures = model.Meshes.Select(x => x.Texture).ToList();
+                if (!ShowTextures) foreach (var m in model.Meshes) m.Texture = null;
+                RenderModel();
+            }));
+            return;
+        }
+        var pick = _textureOptions.FirstOrDefault(o => o.Name == value).Texture;
+        if (pick == null) return;
+        _ = Task.Run(() => { var f = ContainerAccess.LocalFile(pick, view.Paths); return f == null ? null : BitmapHelper.LoadPixels(f); })
+            .ContinueWith(t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (_model != model || t.IsFaulted) return;
+                _modelTextures = model.Meshes.Select(_ => t.Result).ToList();
+                if (ShowTextures) foreach (var m in model.Meshes) m.Texture = t.Result;
+                RenderModel();
+            }));
+    }
+
+    partial void OnShowTexturesChanged(bool value)
+    {
+        if (_model == null || _modelTextures == null) return;
+        for (int i = 0; i < _model.Meshes.Count && i < _modelTextures.Count; i++) _model.Meshes[i].Texture = value ? _modelTextures[i] : null;
+        RenderModel();
+    }
+
+    bool IModelPreviewTarget.CanInteract => IsModelPreview && _model != null;
+    public void RotateModel(double dx, double dy) { if (_model == null) return; _camera.Rotate(dx, dy); RenderModel(); }
+    public void PanModel(double dx, double dy) { if (_model == null) return; _camera.Pan(dx, dy); RenderModel(); }
+    public void ZoomModel(double delta) { if (_model == null) return; _camera.ZoomBy(delta); RenderModel(); }
+    public void ResetView() { if (_model == null) return; _camera.Reset(); RenderModel(); }
+
+    private void RenderModel()
+    {
+        if (_model == null) return;
+        PreviewImage = BitmapHelper.ToBitmap(ModelPreview.Render(_model, 420, 420, _camera.Yaw, _camera.Pitch, _camera.Zoom, 0xFF22262C, _camera.PanX, _camera.PanY));
+    }
+
+    private string DescribeAsset(AssetItem item)
+    {
+        var a = item.Record;
+        var lines = new List<string>
+        {
+            a.Name,
+            $"{a.Kind} · {CatalogueExporter.Bytes(a.Size)}" + (item.Extra.Length > 0 ? " · " + item.Extra : "") +
+                (a.SampleRate is int sr ? $" · {sr} Hz · {(a.Channels == 1 ? "mono" : a.Channels == 2 ? "stereo" : a.Channels + " ch")}" : ""),
+            "Pack: " + (item.Pack?.Name ?? a.PackKey) + (item.Pack != null ? $" ({item.Pack.Vendor}, licence: {item.Pack.Licence})" : ""),
+            "File: " + a.Path,
+        };
+        if (item.Pack?.LicenceFile is { } lf) lines.Insert(3, "Licence file: " + lf);
+        if (a.InnerPath != null) lines.Add("Inside: " + a.InnerPath);
+        if (a.Tags.Count > 0) lines.Add("Tags: " + string.Join(", ", a.Tags));
+        return string.Join('\n', lines);
+    }
+
+    public async Task RequestThumbnail(AssetItem item)
+    {
+        if (item.ThumbnailRequested || item.View is not { } view) return;
+        var paths = view.Paths;
+        item.ThumbnailRequested = true;
+        var a = item.Record;
+        if (a.IsInContainer) return; // pulling every package entry out would be slow; preview shows them
+        bool image = Classifier.IsPreviewableImage(a.Extension), model = Classifier.IsPreviewableModel(a.Extension) && a.Kind != AssetKind.Animation;
+        if (!image && !model) return;
+        await _thumbGate.WaitAsync();
+        try
+        {
+            item.Thumbnail = await Task.Run(() =>
+            {
+                var cacheFile = Path.Combine(paths.ThumbsDir, Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(
+                    System.Text.Encoding.UTF8.GetBytes($"{a.Id}|{a.Size}|{a.Modified.Ticks}")))[..20] + ".png");
+                if (File.Exists(cacheFile)) return BitmapHelper.Load(cacheFile);
+                Bitmap? bmp;
+                if (image) bmp = BitmapHelper.Load(paths.Full(a.Path), 128);
+                else
+                {
+                    var m = ModelPreview.Load(paths.Full(a.Path));
+                    AttachTextures(m, a, view);
+                    bmp = BitmapHelper.ToBitmap(ModelPreview.Render(m, 128, 128, background: 0xFF22262C));
+                }
+                if (bmp != null) { Directory.CreateDirectory(paths.ThumbsDir); bmp.Save(cacheFile); }
+                return bmp;
+            });
+        }
+        catch (Exception) { /* no thumbnail for broken files */ }
+        finally { _thumbGate.Release(); }
+    }
+
+    // ---------- Selection helpers ----------
+
+    [RelayCommand]
+    private void SelectRelated()
+    {
+        if (Current?.View?.Relations is not { } relations) return;
+        // Ids are paths inside one library, so only follow relations within the current item's library.
+        var sameLibrary = Selection.Where(s => s.View == Current.View).Select(s => s.Record).ToList();
+        if (sameLibrary.Count < Selection.Count) Status = "Selected items from other libraries were left out (related files are found one library at a time).";
+        var ids = relations.Closure(sameLibrary, includeSuggested: false).Select(r => r.Id).ToHashSet();
+        Ui?.SelectAssets(ids, revealMissing: true);
+    }
+
+    /// <summary>Called by the window when related items aren't in the current list: show them all.</summary>
+    public void ShowOnly(IEnumerable<string> ids)
+    {
+        if (Current?.View is not { Catalogue: { } cat } view) return;
+        var set = ids.ToHashSet();
+        var packs = cat.PackIndex();
+        SearchText = "";
+        SelectedKind = "All kinds";
+        IncludePackageContents = true;
+        SelectedPack = Packs.FirstOrDefault();
+        Assets.Clear();
+        foreach (var a in cat.Assets.Where(a => set.Contains(a.Id) && !PackDetector.InQuarantine(a.Path))) Assets.Add(new AssetItem(a, packs.GetValueOrDefault(a.PackKey), view));
+        ResultCount = $"{Assets.Count} items (selection + what it needs)";
+    }
+
+    [RelayCommand]
+    private void OpenExternally()
+    {
+        if (Current?.View is not { } v) return;
+        var f = ContainerAccess.LocalFile(Current.Record, v.Paths);
+        if (f != null) Process.Start(new ProcessStartInfo(f) { UseShellExecute = true });
+    }
+
+    [RelayCommand]
+    private void ShowInExplorer()
+    {
+        if (Current?.View is not { } v) return;
+        var f = v.Paths.Full(Current.Record.Path);
+        if (OperatingSystem.IsWindows()) Process.Start("explorer.exe", $"/select,\"{f}\"");
+        else Process.Start(new ProcessStartInfo(Path.GetDirectoryName(f)!) { UseShellExecute = true });
+    }
+
+    [RelayCommand]
+    private async Task PlayAudio()
+    {
+        if (Current?.View is not { } v) return;
+        if (IsPlaying) { _audio.Stop(); IsPlaying = false; return; }
+        if (!_audio.IsSupported) { Status = "Audio playback works on Windows."; return; }
+        var f = await Task.Run(() => ContainerAccess.LocalFile(Current.Record, v.Paths));
+        if (f == null) return;
+        try { _audio.Play(f); IsPlaying = true; }
+        catch (Exception ex) { Status = "Can't play this file: " + ex.Message; }
+    }
+
+    // ---------- Tags ----------
+
+    /// <summary>Saves the tags typed for the selected asset(s). "Vehicle/Car" style sub-tags are fine.</summary>
+    [RelayCommand]
+    private void SaveTags()
+    {
+        var targets = Selection.Count > 0 ? Selection.ToList() : Current != null ? new List<AssetItem> { Current } : new();
+        if (targets.Count == 0) return;
+        var tags = Tags.Parse(EditTags);
+        foreach (var t in targets) t.Record.Tags = tags.ToList();
+        foreach (var v in targets.Select(t => t.View).Distinct())
+            if (v?.Catalogue != null) CatalogueStore.Save(v.Paths, v.Catalogue);
+        Status = $"Tags saved on {targets.Count} item(s): {string.Join(", ", tags)}";
+        if (Current != null) Details = DescribeAsset(Current);
+    }
+
+    [RelayCommand]
+    private void UseSuggestedTags()
+    {
+        EditTags = string.Join(", ", Tags.Parse(EditTags + "," + SuggestedTags));
+        SuggestedTags = "";
+    }
+
+    // ---------- Pack details ----------
+
+    private void LoadPackEditor(PackInfo? p)
+    {
+        PackEditable = p != null;
+        EditName = p?.Name ?? ""; EditVendor = p?.Vendor ?? ""; EditLicence = p?.Licence ?? ""; EditDomain = p?.Domain ?? ""; EditNotes = p?.Notes ?? "";
+    }
+
+    [RelayCommand]
+    private void SavePack()
+    {
+        if (SelectedPack is not { Info: { } p, View: { Catalogue: { } cat } view }) return;
+        p.Name = EditName.Trim(); p.Vendor = EditVendor.Trim(); p.Licence = EditLicence.Trim(); p.Domain = EditDomain; p.Notes = EditNotes;
+        p.UserEdited = true;
+        CatalogueStore.Save(view.Paths, cat);
+        SelectedPack.Label = p.Name;
+        Status = $"Saved details for {p.Name}. Tidy-up will use the new name.";
+    }
+
+    // ---------- Organise, duplicates, delete list, undo ----------
+
+    [RelayCommand]
+    private async Task Organise()
+    {
+        if (Ui == null || !NeedOneLibrary()) return;
+        var plan = OrganisePlanner.Plan(Catalogue, Paths);
+        var vm = new OrganiseViewModel(this, plan);
+        await Ui.ShowOrganise(vm);
+    }
+
+    public async Task ApplyPlan(OrganisePlan plan)
+    {
+        await RunBusy("Moving files", async ct =>
+        {
+            var (moved, failures, batch) = await Task.Run(() => OrganisePlanner.Apply(plan, Catalogue!, Paths!, MakeProgress(), ct), ct);
+            CatalogueStore.Save(Paths!, Catalogue!);
+            AfterCatalogueChanged();
+            Status = $"Moved {moved:N0} files." + (failures.Count > 0 ? $" {failures.Count} couldn't move (first: {failures[0].From}: {failures[0].Reason})." : "") + " Use Undo to put them all back.";
+        });
+    }
+
+    public async Task ExtractArchives(IReadOnlyList<string> archives)
+    {
+        await RunBusy("Extracting", async ct =>
+        {
+            int i = 0, files = 0;
+            var errors = new List<string>();
+            foreach (var z in archives)
+            {
+                ct.ThrowIfCancellationRequested();
+                Status = $"Extracting {++i}/{archives.Count}: {z}";
+                Progress = 100.0 * i / archives.Count;
+                IsIndeterminate = false;
+                try { files += (await Task.Run(() => ArchiveExtractor.Extract(z, Catalogue!, Paths!, null, ct), ct)).Files; }
+                catch (Exception ex) when (ex is not OperationCanceledException) { errors.Add($"{z}: {ex.Message}"); }
+            }
+            var cat = await Task.Run(() => new Scanner(Paths!.Root).Scan(Catalogue, MakeProgress(), ct), ct);
+            CatalogueStore.Save(Paths!, cat);
+            Catalogue = cat;
+            AfterCatalogueChanged();
+            Status = $"Extracted {files:N0} files from {archives.Count - errors.Count} archive(s) into _Inbox. Originals moved to _Archives (kept)." +
+                     (errors.Count > 0 ? $" {errors.Count} failed: {errors[0]}" : "");
+        });
+    }
+
+    [RelayCommand]
+    private async Task Duplicates()
+    {
+        if (Ui == null || !NeedOneLibrary()) return;
+        DuplicatesViewModel? vm = null;
+        await RunBusy("Looking for duplicates", async ct =>
+        {
+            var groups = await Task.Run(() => DuplicateFinder.FindExact(Catalogue, Paths, MakeProgress(), ct), ct);
+            var overlaps = DuplicateFinder.FindPackOverlaps(Catalogue);
+            var shared = DuplicateFinder.FindSharedPackageContent(Catalogue);
+            CatalogueStore.Save(Paths, Catalogue); // keeps the hashes so next time is quick
+            vm = new DuplicatesViewModel(this, groups, overlaps, shared);
+            Status = $"{groups.Count:N0} sets of identical files, {overlaps.Count} overlapping packs.";
+        });
+        if (vm != null) await Ui.ShowDuplicates(vm);
+    }
+
+    [RelayCommand]
+    private async Task ImportDeleteList()
+    {
+        if (Ui == null || !NeedOneLibrary()) return;
+        var file = await Ui.PickFile("Choose a delete list (.csv, .txt or .json)");
+        if (file == null) return;
+        await ReviewDeletes(Quarantine.ReadList(file, Catalogue, Paths), Path.GetFileName(file));
+    }
+
+    /// <summary>Opens the review page with no suggestions, to see what's in _ToDelete and empty it if wanted.</summary>
+    [RelayCommand]
+    private async Task ReviewQuarantine()
+    {
+        if (Paths == null) { Status = _views.Count > 1 ? "Pick one library (not All libraries) from the library menu to do this." : "Choose your library first."; return; }
+        await ReviewDeletes(new List<DeleteCandidate>(), "_ToDelete");
+    }
+
+    public async Task ReviewDeletes(List<DeleteCandidate> candidates, string source)
+    {
+        if (Ui == null) return;
+        await Ui.ShowDeleteReview(new DeleteReviewViewModel(this, candidates, source));
+    }
+
+    public async Task Quarantine_(IEnumerable<DeleteCandidate> approved)
+    {
+        await RunBusy("Moving to _ToDelete", async ct =>
+        {
+            var (moved, failures, _) = await Task.Run(() => Quarantine.MoveToQuarantine(approved, Catalogue!, Paths!), ct);
+            CatalogueStore.Save(Paths!, Catalogue!);
+            AfterCatalogueChanged();
+            Status = $"Moved {moved} file(s) to _ToDelete. Nothing is deleted yet; Undo puts them back." + (failures.Count > 0 ? $" {failures.Count} failed." : "");
+        });
+    }
+
+    public async Task EmptyQuarantine(string typed)
+    {
+        await RunBusy("Emptying _ToDelete", async ct =>
+        {
+            int n = await Task.Run(() => Quarantine.EmptyPermanently(Paths!, typed, Catalogue), ct);
+            CatalogueStore.Save(Paths!, Catalogue!);
+            AfterCatalogueChanged();
+            Status = $"Permanently deleted {n} file(s) from _ToDelete.";
+        });
+    }
+
+    [RelayCommand]
+    private async Task Undo()
+    {
+        if (Ui == null || !NeedOneLibrary()) return;
+        var batches = new FileOps(Paths).UndoableBatches();
+        if (batches.Count == 0) { Status = "Nothing to undo."; return; }
+        var pick = await Ui.PickUndo(batches.Take(20).Select(b => $"{b.Time:g}  {b.Label}  ({b.Moves} moves)  [{b.Batch}]").ToList());
+        if (pick == null) return;
+        var batch = batches.First(b => pick.EndsWith($"[{b.Batch}]")).Batch;
+        await RunBusy("Undoing", async ct =>
+        {
+            var fails = await Task.Run(() => new FileOps(Paths).Undo(batch, Catalogue), ct);
+            Catalogue.RekeyPacks();
+            CatalogueStore.Save(Paths, Catalogue);
+            AfterCatalogueChanged();
+            Status = fails.Count == 0 ? "Undone, everything is back where it was." : $"Undone, but {fails.Count} file(s) couldn't go back: {fails[0].From}: {fails[0].Reason}";
+        });
+    }
+
+    // ---------- Unity ----------
+
+    [RelayCommand]
+    private async Task ChooseUnityProject()
+    {
+        if (Ui == null) return;
+        var picked = await Ui.PickFolder("Choose your Unity project folder (the one that has Assets and ProjectSettings inside)");
+        if (picked == null) return;
+        var folder = UnityExporter.FindProjectNear(picked);
+        if (folder == null)
+        {
+            Status = $"No single Unity project found in {picked}. Pick the folder that has both Assets and ProjectSettings inside it " +
+                     "(in Unity Hub, click the ⋯ next to your project and choose Show in Explorer to find it).";
+            return;
+        }
+        Settings.UnityProject = folder;
+        if (!Settings.Projects.Any(p => p.UnityPath != null && AppSettings.SamePath(p.UnityPath, folder)))
+            Settings.Projects.Add(new ProjectEntry { Name = LibraryEntry.DefaultName(folder), UnityPath = folder });
+        Settings.Save();
+        UnityProjectText = folder;
+        Status = $"Unity project set to {folder}." + (UnityExporter.HasCompanion(folder) ? "" : " Click Install add-on next.");
+    }
+
+    public const string CompanionPath = UnityExporter.CompanionRelPath;
+
+    [RelayCommand]
+    private async Task InstallUnityAddon()
+    {
+        if (Settings.UnityProject == null) { await ChooseUnityProject(); if (Settings.UnityProject == null) return; }
+        var dest = Path.Combine(Settings.UnityProject, CompanionPath.Replace('/', Path.DirectorySeparatorChar));
+        using var res = typeof(MainViewModel).Assembly.GetManifestResourceStream("AssetLibrarianInbox.cs")!;
+        using var sr = new StreamReader(res);
+        var text = sr.ReadToEnd();
+        if (File.Exists(dest) && File.ReadAllText(dest) == text) { Status = "The Unity add-on is already installed and up to date."; return; }
+        Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+        File.WriteAllText(dest, text); // only ever writes this one script file of ours
+        Status = $"Installed the Unity add-on at {CompanionPath}. Switch to Unity and let it compile.";
+    }
+
+    [ObservableProperty] private bool _isBlendSelected;
+
+    /// <summary>Splits every selected loose .blend into one FBX per model (new files only), then rescans.</summary>
+    [RelayCommand] private Task SplitBlendFiles() => SplitModelFiles(new[] { "*.blend" }, "Choose the .blend files to split. You can pick several.");
+    [RelayCommand] private Task SplitFbxFiles() => SplitModelFiles(new[] { "*.fbx", "*.obj" }, "Choose the FBX or OBJ files to split. You can pick several.");
+
+    /// <summary>
+    /// Tools: saves each model inside the chosen files as its own FBX, in a "(split)" folder next to the file.
+    /// The chosen files are not changed. A file holding only one model is left as it is.
+    /// </summary>
+    private async Task SplitModelFiles(string[] patterns, string title)
+    {
+        if (Ui == null) return;
+        var blender = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(Settings.BlenderPath);
+        if (blender == null) { Status = "Blender wasn't found. Install it from blender.org (free), or set its path in ⚙ Settings."; return; }
+        var files = await Ui.PickFiles(title, patterns);
+        if (files.Count == 0) return;
+        int models = 0, split = 0; var single = new List<string>(); var errors = new List<string>();
+        await RunBusy("Splitting with Blender", async ct =>
+        {
+            int i = 0;
+            foreach (var f in files)
+            {
+                ct.ThrowIfCancellationRequested();
+                Status = $"Blender is splitting {Path.GetFileName(f)} ({++i} of {files.Count})...";
+                var final = AssetLibrarian.Core.Blender.BlendSplitter.OutputDirFor(f);
+                if (Directory.Exists(final) && Directory.EnumerateFileSystemEntries(final).Any()) { errors.Add($"{Path.GetFileName(f)}: already split ({Path.GetFileName(final)} exists)"); continue; }
+                // Split into a scratch folder first, so a file holding one model leaves nothing behind.
+                var temp = Path.Combine(Path.GetTempPath(), "assetlibrarian-split-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    var r = await AssetLibrarian.Core.Blender.BlendSplitter.SplitAsync(blender, f, "auto", ct, temp);
+                    if (r.Files.Count <= 1) { single.Add(Path.GetFileName(f)); continue; }
+                    Directory.CreateDirectory(final);
+                    foreach (var x in Directory.EnumerateFiles(temp)) File.Copy(x, Path.Combine(final, Path.GetFileName(x)), overwrite: false);
+                    models += r.Files.Count; split++;
+                }
+                catch (Exception e) when (e is not OperationCanceledException) { errors.Add(e.Message); }
+                finally { try { if (Directory.Exists(temp)) Directory.Delete(temp, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+            }
+        });
+        var summary = $"Split {split} file(s) into {models} FBX model(s), each in a \"(split)\" folder next to the original (the originals are unchanged)."
+                      + (single.Count > 0 ? $" {single.Count} had only one model, so nothing to split: {string.Join(", ", single.Take(3))}." : "")
+                      + (errors.Count > 0 ? $" {errors.Count} failed: {errors[0]}" : "");
+        if (split > 0 && Paths != null && files.Any(f => PathSafety.IsInside(f, Paths.Root))) { Status = summary + " Rescanning..."; await Scan(); }
+        Status = summary;
+    }
+
+    [RelayCommand]
+    private async Task SplitAllBlends()
+    {
+        if (!NeedOneLibrary()) return;
+        var blends = AssetLibrarian.Core.Blender.BlendBatch.Candidates(Catalogue);
+        if (blends.Count == 0) { Status = "No .blend files to split (ones still inside zips need extracting first)."; return; }
+        var blender = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(Settings.BlenderPath);
+        if (blender == null) { Status = "Blender wasn't found. Install it from blender.org, or set its path in ⚙ Settings."; return; }
+
+        AssetLibrarian.Core.Blender.BlendBatchResult? r = null;
+        await RunBusy("Splitting .blend files with Blender", async ct =>
+        {
+            r = await AssetLibrarian.Core.Blender.BlendBatch.RunAsync(blender, blends, Catalogue, Paths, new Progress<string>(m => Status = m), ct);
+            CatalogueStore.Save(Paths, Catalogue);
+        });
+        if (r == null) return;
+        await Scan();
+        Status = $"Split {r.Split} .blend file(s) into {r.Models} FBX model(s) in _Inbox. The .blend files are in {PackDetector.BlendSourcesFolder} (hidden, kept; ↩ Undo puts them back). Run 🧹 Tidy up next." +
+                 (r.AlreadySplit > 0 ? $" {r.AlreadySplit} skipped (already split)." : "") +
+                 (r.Errors.Count > 0 ? $" {r.Errors.Count} failed and were left in place: {r.Errors[0]}" : "");
+    }
+
+    /// <summary>File types the Import button's menu offers: label → patterns.</summary>
+    public static readonly (string Label, string[] Patterns)[] ImportTypes =
+    {
+        ("Archives (.zip, .rar, .7z)", new[] { "*.zip", "*.rar", "*.7z" }),
+        ("Blender files (.blend)", new[] { "*.blend" }),
+        ("Unity packages (.unitypackage)", new[] { "*.unitypackage" }),
+        ("3D models (.fbx, .obj, .gltf, .glb, .dae)", new[] { "*.fbx", "*.obj", "*.gltf", "*.glb", "*.dae", "*.3ds", "*.stl", "*.ply" }),
+        ("Textures and images (.png, .jpg, .tga, .psd...)", new[] { "*.png", "*.jpg", "*.jpeg", "*.tga", "*.psd", "*.tif", "*.tiff", "*.dds", "*.exr", "*.hdr", "*.bmp" }),
+        ("Sounds (.wav, .mp3, .ogg, .flac)", new[] { "*.wav", "*.mp3", "*.ogg", "*.flac", "*.aif", "*.aiff", "*.m4a" }),
+    };
+
+    /// <summary>"Import…": every file type the app can import, or just one type from the menu.</summary>
+    [RelayCommand]
+    private async Task ImportFiles(string? type)
+    {
+        if (Ui == null || !NeedOneLibrary()) return;
+        var chosen = ImportTypes.FirstOrDefault(t => t.Label == type);
+        var patterns = chosen.Patterns ?? ImportTypes.SelectMany(t => t.Patterns).ToArray();
+        var what = chosen.Label ?? "anything to import (archives, .blend files, Unity packages, models, textures, sounds)";
+        var files = await Ui.PickFiles($"Choose {what}. You can pick several.", patterns);
+        if (files.Count == 0) return;
+
+        var archives = files.Where(AssetLibrarian.Core.Import.PackImporter.CanImport).ToList();
+        var blends = files.Where(f => f.EndsWith(".blend", StringComparison.OrdinalIgnoreCase)).ToList();
+        var loose = files.Except(archives).Except(blends).ToList();
+        if (archives.Count > 0) await Ui.ShowImportReview(new ImportReviewViewModel(this, archives));
+        if (loose.Count > 0) await ImportLooseFiles(loose);
+        if (blends.Count > 0)
+        {
+            var blender = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(Settings.BlenderPath);
+            if (blender == null) Status = $"{blends.Count} .blend file(s) need Blender (free, blender.org). Install it, or set its path in ⚙ Settings.";
+            else await ImportBlendFiles(blender, blends);
+        }
+    }
+
+    /// <summary>Single files: one new pack, one per file, or added to an existing pack; then the usual review.</summary>
+    private async Task ImportLooseFiles(List<string> files)
+    {
+        var cat = Catalogue!; var paths = Paths!;
+        var ask = new LooseImportViewModel(files, cat.Imported, AssetLibrarian.Core.Import.LooseFiles.SuggestName(files));
+        await Ui!.ShowLooseImport(ask);
+        if (ask.Outcome == null) { Status = "Import cancelled. Nothing changed."; return; }
+        var scratch = Path.Combine(paths.TempDir, "loose");
+        var queue = new List<(string, Func<AssetLibrarian.Core.Import.PackReview>)>();
+        var groups = AssetLibrarian.Core.Import.LooseFiles.Split(files, ask.Outcome != "many");
+        foreach (var g in groups)
+        {
+            var name = ask.Outcome == "one" && ask.PackName.Trim().Length > 0 ? ask.PackName.Trim() : AssetLibrarian.Core.Import.LooseFiles.SuggestName(g);
+            var list = AssetLibrarian.Core.Import.LooseFiles.Create(name, g, scratch);
+            var existing = ask.Outcome == "existing" ? ask.ChosenPack?.Pack : null;
+            queue.Add((name, () =>
+            {
+                var r = AssetLibrarian.Core.Import.PackImporter.Analyse(list, Settings.AuthorAliases);
+                if (existing != null && !AssetLibrarian.Core.Import.LooseFiles.UseExistingPack(r, existing, paths))
+                    throw new InvalidOperationException($"couldn't find the folder of {existing.Name}");
+                return r;
+            }));
+        }
+        try { await Ui.ShowImportReview(new ImportReviewViewModel(this, queue)); }
+        finally { try { if (Directory.Exists(scratch)) Directory.Delete(scratch, true); } catch (Exception) { } } // only the app's own lists
+    }
+
+    /// <summary>Reviews the archives already sitting in the library (e.g. in "~ TO SORT ~"), not the kept ones in _Archives.</summary>
+    [RelayCommand]
+    private async Task ImportArchivesInLibrary()
+    {
+        if (Ui == null || !NeedOneLibrary()) return;
+        var list = Catalogue!.Assets.Where(a => !a.IsInContainer && a.Kind == AssetKind.Archive
+                                               && !a.Path.StartsWith(PackDetector.ArchivesFolder + "/", StringComparison.OrdinalIgnoreCase)
+                                               && !a.Path.StartsWith(PackDetector.ToDeleteFolder + "/", StringComparison.OrdinalIgnoreCase)
+                                               && AssetLibrarian.Core.Import.PackImporter.CanImport(a.Path))
+            .OrderBy(a => a.Path).Select(a => Paths!.Full(a.Path)).ToList();
+        if (list.Count == 0) { Status = "No zip, rar or 7z files waiting in the library (scan first if you just added some)."; return; }
+        await Ui.ShowImportReview(new ImportReviewViewModel(this, list));
+    }
+
+    [RelayCommand]
+    private async Task ImportBlendsInLibrary()
+    {
+        if (Ui == null || !NeedOneLibrary()) return;
+        var blender = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(Settings.BlenderPath);
+        if (blender == null) { Status = "Blender wasn't found. Install it from blender.org, or set its path in ⚙ Settings."; return; }
+        var list = AssetLibrarian.Core.Blender.BlendBatch.Candidates(Catalogue!).Select(a => Paths!.Full(a.Path)).ToList();
+        if (list.Count == 0) { Status = "No .blend files waiting in the library (ones inside zips: import the zip first)."; return; }
+        await ImportBlendFiles(blender, list);
+    }
+
+    internal async Task ImportBlendFiles(string blender, List<string> blends)
+    {
+        var paths = Paths!;
+        var done = new List<string>();
+        foreach (var blend in blends)
+        {
+            var work = Path.Combine(paths.TempDir, "blend-" + Guid.NewGuid().ToString("N")[..8]); // the app's own scratch folder
+            try
+            {
+                AssetLibrarian.Core.Blender.BlendAnalysis? a = null;
+                await RunBusy($"Blender is reading {Path.GetFileName(blend)}", async ct => { a = await AssetLibrarian.Core.Blender.BlendPack.AnalyseAsync(blender, blend, work, ct); });
+                if (a == null) { done.Add($"⚠ {Path.GetFileName(blend)}: {Status}"); continue; }
+                if (a.Parts.Count == 0) { done.Add($"⚠ {Path.GetFileName(blend)}: no models found"); continue; }
+                var review = new BlendReviewViewModel(blend, a);
+                await Ui!.ShowBlendReview(review);
+                if (review.Outcome == "stop") break;
+                if (review.Outcome == "skip") { done.Add($"⏭ {Path.GetFileName(blend)}: skipped"); continue; }
+                var groups = review.Groups.Select(g => g.Group).Where(g => g.Include).ToList();
+                AssetLibrarian.Core.Import.PackReview? pack = null;
+                await RunBusy("Blender is saving the models", async ct =>
+                {
+                    var exportDir = Path.Combine(work, "export");
+                    var files = await AssetLibrarian.Core.Blender.BlendPack.ExportAsync(blender, blend, groups, exportDir, ct);
+                    pack = await Task.Run(() => AssetLibrarian.Core.Blender.BlendPack.BuildReview(blend, a, groups, files, exportDir,
+                        Path.Combine(work, Path.GetFileNameWithoutExtension(blend) + ".zip")), ct);
+                });
+                if (pack == null) { done.Add($"⚠ {Path.GetFileName(blend)}: {Status}"); continue; }
+                var p = pack;
+                var importVm = new ImportReviewViewModel(this, new List<(string, Func<AssetLibrarian.Core.Import.PackReview>)> { (Path.GetFileName(blend), () => p) });
+                _suppressImportScan = true;
+                await Ui.ShowImportReview(importVm);
+                _suppressImportScan = false;
+                done.AddRange(importVm.Done);
+            }
+            finally
+            {
+                try { if (Directory.Exists(work)) Directory.Delete(work, true); } catch (Exception) { } // only the app's own scratch copies
+            }
+        }
+        AfterImportReview(done);
+    }
+
+    private bool _suppressImportScan;
+
+    public void AfterImportReview(List<string> done)
+    {
+        if (_suppressImportScan) return;
+        Status = done.Count == 0 ? "Import closed. Nothing was imported." : string.Join("   ", done.TakeLast(3));
+        if (done.Any(d => d.StartsWith("✔"))) ScanCommand.Execute(null);
+    }
+
+    [RelayCommand]
+    private async Task ImportDownloads()
+    {
+        if (Ui == null) return; if (Paths == null) { Status = _views.Count > 1 ? "Pick one library (not All libraries) from the library menu to do this." : "Choose your library first."; return; }
+        var dir = await Ui.PickFolder("Choose the folder your Synty downloads went to (usually Downloads)");
+        if (dir == null) return;
+        if (AssetLibrarian.Core.Model.PathSafety.IsInside(dir, Paths.Root)) { Status = "Pick a folder outside the library (e.g. Downloads)."; return; }
+        var ip = AssetLibrarian.Core.Import.SyntyImport.Plan(dir, Paths);
+        if (ip.Plan.Moves.Count == 0)
+        {
+            Status = $"No Synty downloads found in {dir}." + (ip.Plan.Skipped.Count > 0 ? $" {ip.Plan.Skipped.Count} already in the library." : "") +
+                     " Files still downloading (.crdownload) are ignored.";
+            return;
+        }
+        var packs = ip.Plan.Moves.Select(m => m.PackKey).Distinct().Count();
+        var vm = new OrganiseViewModel(this, ip.Plan, async _ => await ApplyImport(ip),
+            heading: $"Import {ip.Plan.Moves.Count} download(s) as {packs} pack(s)",
+            intro: $"Nothing has changed yet. Each pack's ticked files are packed into {AssetLibrarian.Core.Import.SyntyImport.TargetFolder}\\Synty - <pack>.zip " +
+                   "with a 'Synty licence.txt' (plus a note if it needs POLYGON Generic). Once a zip checks out, the originals move from " +
+                   $"{dir} to {AssetLibrarian.Core.Import.SyntyImport.OriginalsFolder.Replace('/', '\\')} (only emptied if you type DELETE). " +
+                   $"{ip.Ignored.Count} other file(s) in that folder are left alone. ↩ Undo moves the originals back. Nothing is deleted.");
+        await Ui.ShowOrganise(vm);
+    }
+
+    private async Task ApplyImport(AssetLibrarian.Core.Import.SyntyImport.ImportPlan ip)
+    {
+        (int Moved, List<MoveFailure> Failures) r = default;
+        await RunBusy("Importing downloads", async ct =>
+        {
+            r = await Task.Run(() => AssetLibrarian.Core.Import.SyntyImport.Apply(ip, Paths!, DateTime.Now), ct);
+        });
+        await Scan();
+        Status = $"Packed {r.Moved} download(s) into pack zips in {AssetLibrarian.Core.Import.SyntyImport.TargetFolder}. Next: 🧹 Tidy up… to extract them." +
+                 (r.Failures?.Count > 0 ? $" {r.Failures.Count} failed: {r.Failures[0].From}: {r.Failures[0].Reason}" : "");
+    }
+
+    // ---------- Catalogue sync ----------
+
+    [RelayCommand]
+    private async Task Sync() => await RunBusy("Syncing catalogue", ct => SyncCore(ct, quiet: false));
+
+    /// <summary>
+    /// Writes each library's catalogue next to it (.assetlibrarian/export) and, when set up, uploads the catalogues to
+    /// YOUR GitHub: every library to the master repo, each project to its own repo or the master repo. Only lists of
+    /// assets are uploaded, never the files, and only to the repos named in Settings and on the Projects page.
+    /// </summary>
+    private async Task SyncCore(CancellationToken ct, bool quiet)
+    {
+        var libraries = new List<(string Name, Dictionary<string, string> Files)>();
+        var catalogues = new Dictionary<string, Catalogue>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in Settings.Libraries.Where(l => Directory.Exists(l.Root)))
+        {
+            var v = await Task.Run(() => LibraryFor(entry.Root), ct);
+            if (v?.Catalogue is not { } cat) continue;
+            catalogues[entry.Root] = cat;
+            var files = await Task.Run(() => CatalogueExporter.Build(cat, new CatalogueExporter.Extras
+            {
+                Duplicates = DuplicateFinder.GroupKnown(cat),
+                Overlaps = DuplicateFinder.FindPackOverlaps(cat),
+                Shared = DuplicateFinder.FindSharedPackageContent(cat),
+            }), ct);
+            CatalogueExporter.WriteTo(v.Paths.ExportDir, files);
+            libraries.Add((entry.Name, files));
+        }
+        var projects = new List<(ProjectEntry, Dictionary<string, string>)>();
+        foreach (var p in Settings.Projects.Where(p => p.UnityPath != null && UnityExporter.IsUnityProject(p.UnityPath)))
+        {
+            try
+            {
+                var m = AssetLibrarian.Core.Projects.ProjectSync.Load(p.UnityPath!);
+                projects.Add((p, CatalogueTargets.ProjectFiles(p, m, root => catalogues.GetValueOrDefault(root) ?? LibraryFor(root)?.Catalogue)));
+            }
+            catch (Exception e) when (e is IOException or System.Text.Json.JsonException) { }
+        }
+
+        var token = Settings.GetToken();
+        var plan = CatalogueTargets.Plan(Settings, libraries, projects);
+        if (token == null || plan.Count == 0)
+        {
+            Status = $"Catalogue written next to each library ({libraries.Count}). To share it with your AI agent, set up the AI catalogue in Settings.";
+            return;
+        }
+        int changed = 0; var problems = new List<string>();
+        foreach (var up in plan)
+        {
+            Status = $"Uploading catalogue to {up.Owner}/{up.Repo}...";
+            try
+            {
+                var res = await new GitHubSync(up.Owner, up.Repo, Settings.GitHubBranch, token)
+                    .PushAsync(up.Files, "Asset catalogue: " + up.Label, new Progress<string>(x => Status = x), ct, up.Folders);
+                if (res.Changed) changed++;
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                problems.Add($"{up.Owner}/{up.Repo}: {e.Message}");
+            }
+        }
+        Status = problems.Count > 0
+            ? $"Catalogue sync: {plan.Count - problems.Count} of {plan.Count} repo(s) done. Problem: {problems[0]}"
+            : changed > 0 ? $"Catalogue synced to {plan.Count} GitHub repo(s), branch {Settings.GitHubBranch}. Your AI agent can read it now."
+            : "Catalogue already up to date on GitHub.";
+        if (problems.Count == 0 && !plan.Any(p => p.Folders != null) && libraries.Count > 0)
+            Status += " Only project lists were uploaded: add a master repo in Settings to share your whole library too.";
+    }
+
+    [RelayCommand]
+    private async Task OpenSettings()
+    {
+        if (Ui == null) return;
+        await Ui.ShowSettings(new SettingsViewModel(this));
+        UnityProjectText = Settings.UnityProject ?? "(none)";
+        RefreshProjectChoices();
+    }
+}

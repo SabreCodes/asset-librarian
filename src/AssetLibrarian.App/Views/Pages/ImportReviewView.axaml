@@ -1,0 +1,235 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:svc="using:AssetLibrarian.App.Services"
+             xmlns:pages="using:AssetLibrarian.App.Views.Pages"
+             x:Class="AssetLibrarian.App.Views.Pages.ImportReviewView">
+  <DockPanel Margin="20,16,20,12">
+    <!-- Title -->
+    <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,10">
+      <TextBlock Text="Import review" Classes="title" />
+      <TextBlock Text="{Binding Header}" Classes="dim" />
+    </StackPanel>
+
+    <!-- Bottom: what's missing + actions -->
+    <Border DockPanel.Dock="Bottom" Classes="card" Margin="0,10,0,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Command="{Binding StopCommand}" Content="Stop" ToolTip.Tip="Close the review. Packs already imported stay imported." />
+          <Button Command="{Binding SkipPackCommand}" Content="Skip this pack" ToolTip.Tip="Leave this archive as it is and go to the next one" />
+          <Button Command="{Binding ImportPackCommand}" IsEnabled="{Binding CanImport}" Classes="accent big"><TextBlock Text="✔ Import this pack" /></Button>
+        </StackPanel>
+        <StackPanel VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="{Binding LicenceSummary}" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Blocker}" Foreground="{DynamicResource SystemFillColorCautionBrush}" TextWrapping="Wrap"
+                     IsVisible="{Binding Blocker, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Text="{Binding SpaceText}" Classes="dim" FontSize="12" />
+          <TextBlock Text="{Binding ResultText}" Classes="dim" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding ResultText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Grid ColumnDefinitions="400,12,*,12,380">
+      <!-- Left: pack details, licence, choices -->
+      <ScrollViewer Grid.Column="0">
+        <StackPanel Spacing="8" Margin="0,0,8,0">
+          <TextBlock Text="Pack" Classes="h" />
+          <TextBox Text="{Binding Name}" Watermark="Pack name" />
+          <Grid ColumnDefinitions="*,8,130">
+            <TextBox Grid.Column="0" Text="{Binding Vendor}" Watermark="Author / vendor (Synty, Kenney, Nobiax...)"
+                     ToolTip.Tip="Who made the pack. It goes in a folder under this name." />
+            <ComboBox Grid.Column="2" ItemsSource="{Binding Domains}" SelectedItem="{Binding Domain}" HorizontalAlignment="Stretch" ToolTip.Tip="Main area" />
+          </Grid>
+          <StackPanel Spacing="4" IsVisible="{Binding HasAuthorChips}">
+            <TextBlock Text="Names in the readme (click one to use it, or type your own above):" FontSize="12" Classes="dim" TextWrapping="Wrap" />
+            <ItemsControl ItemsSource="{Binding AuthorChips}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Content="{Binding Text}" Command="{Binding Command}" ToolTip.Tip="{Binding Tip}" Margin="0,0,6,6" Padding="10,3" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+          <TextBox Text="{Binding Origin}" Watermark="Came from (site or store, e.g. OpenGameArt, itch.io, Fab)"
+                   ToolTip.Tip="Where you got the pack, so you can find it again" />
+          <ItemsControl ItemsSource="{Binding SiteChips}" IsVisible="{Binding HasSiteChips}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Content="{Binding Text}" Command="{Binding Command}" ToolTip.Tip="{Binding Tip}" Margin="0,0,6,6" Padding="8,2" FontSize="12" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Text="{Binding Destination, StringFormat='Goes to: {0}'}" TextWrapping="Wrap" FontSize="12" Classes="dim" />
+          <TextBlock Text="Tags (given to every file in the pack)" FontSize="12" Classes="dim" />
+          <TextBox Text="{Binding TagsText}" Watermark="e.g. Season/Christmas, Style/Low poly" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding CountsText}" TextWrapping="Wrap" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding SkippedText}" TextWrapping="Wrap" FontSize="12" Classes="dim" IsVisible="{Binding SkippedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+          <TextBlock Text="Licence (required)" Classes="h" Margin="0,8,0,0" />
+          <Border Classes="card" IsVisible="{Binding ReadmeWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                  Background="{DynamicResource SystemFillColorCriticalBackgroundBrush}">
+            <TextBlock Text="{Binding ReadmeWarning}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+          </Border>
+          <TextBlock Text="{Binding ReadmeLicenceText}" TextWrapping="Wrap" FontSize="12"
+                     IsVisible="{Binding ReadmeLicenceText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Text="{Binding ReadmeNote}" TextWrapping="Wrap" FontSize="12" Classes="dim"
+                     IsVisible="{Binding ReadmeNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <Border Classes="card" IsVisible="{Binding LicenceFound}">
+            <StackPanel Spacing="4">
+              <TextBlock Text="{Binding LicenceFoundText}" TextWrapping="Wrap" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding LicenceExcerpt}" TextWrapping="Wrap" FontSize="11" Classes="dim" MaxHeight="120" />
+              <TextBlock Text="It's saved once in _Licenses and linked to this pack. Untick it in the file list to use a different one." FontSize="11" Classes="dim" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+          <Border Classes="card">
+            <StackPanel Spacing="6">
+              <TextBlock Text="Use a licence file from your PC" FontWeight="SemiBold" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Command="{Binding PickLicenceFileCommand}"><TextBlock Text="📄 Choose file…" /></Button>
+                <Button Command="{Binding ClearLicenceFileCommand}" Content="Clear" IsVisible="{Binding LicencePickedText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+              <TextBlock Text="{Binding LicencePickedText}" TextWrapping="Wrap" FontSize="12" />
+            </StackPanel>
+          </Border>
+          <Border Classes="card">
+            <StackPanel Spacing="6">
+              <TextBlock Text="Or make one: choose the licence these assets are under" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <ComboBox ItemsSource="{Binding LicenceChoices}" SelectedItem="{Binding BuildLabel}" PlaceholderText="Choose a licence" HorizontalAlignment="Stretch" />
+              <TextBlock Text="{Binding BuildSummary}" TextWrapping="Wrap" FontSize="12" Classes="dim"
+                         IsVisible="{Binding BuildSummary, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <HyperlinkButton NavigateUri="{Binding BuildUrl}" Content="{Binding BuildUrl}" Padding="0" FontSize="12"
+                               IsVisible="{Binding BuildUrl, Converter={x:Static ObjectConverters.IsNotNull}}"
+                               ToolTip.Tip="Open the official licence or store terms in your browser" />
+              <TextBox Text="{Binding BuildNotes}" Watermark="Notes: where you got it, order number, link..." TextWrapping="Wrap" />
+              <CheckBox IsChecked="{Binding BuildConfirmed}">
+                <TextBlock Text="I confirm these assets are under this licence" TextWrapping="Wrap" />
+              </CheckBox>
+            </StackPanel>
+          </Border>
+
+          <StackPanel Spacing="4" IsVisible="{Binding AskSource}" Margin="0,8,0,0">
+            <TextBlock Text="Source files" Classes="h" />
+            <TextBlock Text="{Binding SourceText}" TextWrapping="Wrap" FontSize="12" Classes="dim" />
+            <RadioButton GroupName="src" IsChecked="{Binding KeepSource}" Content="Keep them in a _Source folder (easier editing later)" />
+            <RadioButton GroupName="src" IsChecked="{Binding DiscardSource}" Content="Leave them out (the Unity package is enough)" />
+          </StackPanel>
+
+          <TextBlock Text="{Binding KeepArchiveHeading}" Classes="h" Margin="0,8,0,0" IsVisible="{Binding ShowKeepArchive}" />
+          <CheckBox IsChecked="{Binding KeepArchive}" IsVisible="{Binding ShowKeepArchive}">
+            <TextBlock Text="{Binding KeepArchiveText}" TextWrapping="Wrap" />
+          </CheckBox>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Middle: files -->
+      <DockPanel Grid.Column="2">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+          <Button DockPanel.Dock="Right" Content="Tick all" Command="{Binding TickAllCommand}" />
+          <TextBlock Text="Files (untick what you don't want)" Classes="h" VerticalAlignment="Center" />
+        </DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,6" IsVisible="{Binding FormatText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+          <TextBlock Text="{Binding FormatText}" Classes="dim" TextWrapping="Wrap" />
+          <ItemsControl ItemsSource="{Binding FormatButtons}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Content="{Binding Text}" ToolTip.Tip="{Binding Tip}" Command="{Binding Command}" Margin="0,0,6,0" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+        <Border Classes="card" Padding="4">
+          <ScrollViewer>
+            <ItemsControl ItemsSource="{Binding Sections}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Expander IsExpanded="{Binding IsExpanded}" HorizontalAlignment="Stretch" Margin="0,0,0,4">
+                    <Expander.Header>
+                      <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
+                          <Button Content="All" Command="{Binding TickAllCommand}" Padding="8,2" ToolTip.Tip="Tick everything in this section" />
+                          <Button Content="None" Command="{Binding TickNoneCommand}" Padding="8,2" ToolTip.Tip="Untick everything in this section" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding Header}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      </DockPanel>
+                    </Expander.Header>
+                    <ListBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" Background="Transparent">
+                      <ListBox.ItemTemplate>
+                        <DataTemplate>
+                          <Grid ColumnDefinitions="30,*,Auto,70" Margin="0,-3">
+                            <CheckBox Grid.Column="0" IsChecked="{Binding Include}" />
+                            <TextBlock Grid.Column="1" Text="{Binding Inner}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="2" Text="{Binding RoleText}" Classes="dim" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="12" />
+                            <TextBlock Grid.Column="3" Text="{Binding SizeText}" Classes="dim" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                          </Grid>
+                        </DataTemplate>
+                      </ListBox.ItemTemplate>
+                    </ListBox>
+                  </Expander>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Border>
+      </DockPanel>
+
+      <!-- Drag to make the preview wider or narrower. -->
+      <GridSplitter Grid.Column="3" Background="Transparent" ResizeDirection="Columns" ToolTip.Tip="Drag to resize the preview" />
+
+      <!-- Right: preview -->
+      <DockPanel Grid.Column="4">
+        <TextBlock DockPanel.Dock="Top" Text="Preview" Classes="h" Margin="0,0,0,6" />
+        <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,6,0,0" IsVisible="{Binding IsAudioPreview}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Command="{Binding PlaySoundCommand}" Classes="accent" MinWidth="90"><TextBlock Text="{Binding PlayText}" /></Button>
+            <TextBlock Text="{Binding SoundFacts}" VerticalAlignment="Center" TextWrapping="Wrap" />
+          </StackPanel>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,6,0,0" IsVisible="{Binding VariationOf, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+          <TextBlock Text="{Binding VariationOf}" TextWrapping="Wrap" />
+          <Button Content="Make it a separate model" Command="{Binding SeparateVariationCommand}" />
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,6,0,0" IsVisible="{Binding CanPickVariants}">
+          <TextBlock Text="Variations of this model" Classes="h" />
+          <TextBlock Text="{Binding VariantsText}" Classes="dim" TextWrapping="Wrap" FontSize="12" />
+          <Border Classes="card" Padding="4" MaxHeight="180">
+            <ScrollViewer>
+              <ItemsControl ItemsSource="{Binding VariantPicks}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Grid ColumnDefinitions="30,*,Auto">
+                      <CheckBox Grid.Column="0" IsChecked="{Binding Ticked}" />
+                      <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Grid.Column="2" Text="{Binding Hint}" Classes="dim" FontSize="11" VerticalAlignment="Center" Margin="6,0,0,0" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </Border>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,6,0,0" IsVisible="{Binding IsModelPreview}">
+          <TextBlock Text="Drag to turn · right-drag to move · scroll to zoom · double-click to reset" FontSize="11" Classes="dim" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasTextureChoices}">
+            <TextBlock Text="Texture" VerticalAlignment="Center" />
+            <ComboBox ItemsSource="{Binding TextureChoices}" SelectedItem="{Binding PreviewTexture}" MaxWidth="260"
+                      ToolTip.Tip="Try the model with another colour texture from the pack (preview only)" />
+          </StackPanel>
+        </StackPanel>
+        <Border Classes="card">
+          <Panel>
+            <pages:PackageContentsView DataContext="{Binding PackageContents}" IsVisible="{Binding $parent[UserControl].DataContext.PackageContents, Converter={x:Static ObjectConverters.IsNotNull}}" ZIndex="1" />
+            <TextBlock Text="Click a file to preview it." Classes="dim" IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNull}}" />
+            <Image Source="{Binding PreviewImage}" Stretch="Uniform" VerticalAlignment="Top" svc:PreviewInput.Enabled="True" />
+            <ToggleSwitch IsChecked="{Binding ShowTextures}" IsVisible="{Binding IsModelPreview}" OnContent="Textured" OffContent="Plain"
+                          HorizontalAlignment="Right" VerticalAlignment="Top" ToolTip.Tip="Show the model with its textures, or plain grey to see its shape" />
+            <ScrollViewer IsVisible="{Binding PreviewText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+              <SelectableTextBlock Text="{Binding PreviewText}" TextWrapping="Wrap" FontSize="12" />
+            </ScrollViewer>
+          </Panel>
+        </Border>
+      </DockPanel>
+    </Grid>
+  </DockPanel>
+</UserControl>

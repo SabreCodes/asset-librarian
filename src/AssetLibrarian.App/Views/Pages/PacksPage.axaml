@@ -1,0 +1,79 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="using:FluentAvalonia.UI.Controls"
+             xmlns:vm="using:AssetLibrarian.App.ViewModels"
+             x:Class="AssetLibrarian.App.Views.Pages.PacksPage">
+  <!-- Every pack as a card. Clicking one opens it in Library. -->
+  <DockPanel Margin="20,16,20,12">
+    <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,10">
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <TextBlock Text="📦" FontSize="28" VerticalAlignment="Center" />
+        <TextBlock Text="Packs" Classes="title" VerticalAlignment="Center" />
+      </StackPanel>
+      <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+        <TextBox Text="{Binding PackSearch}" Watermark="Search packs, vendors, licences" Width="300" />
+        <ComboBox ItemsSource="{Binding PackDomains}" SelectedItem="{Binding PackDomain}" MinWidth="130" />
+        <ToggleButton IsChecked="{Binding PacksNeedingLicenceOnly}" ToolTip.Tip="Only packs that still need a licence"><TextBlock Text="⚠ Needs a licence" /></ToggleButton>
+        <TextBlock Text="{Binding PackBrowserSummary}" Classes="dim" VerticalAlignment="Center" Margin="8,0,0,0" />
+      </WrapPanel>
+    </StackPanel>
+    <ui:InfoBar DockPanel.Dock="Top" Severity="Warning" IsOpen="{Binding DeletePending}" IsClosable="False" Title="Delete" Message="{Binding DeleteText}" Margin="0,0,0,8">
+      <ui:InfoBar.Content>
+        <CheckBox IsChecked="{Binding DeleteAlsoFromProjects}" IsVisible="{Binding DeleteInProjects}" Margin="0,0,0,8">
+          <TextBlock Text="{Binding DeleteProjectsText}" TextWrapping="Wrap" />
+        </CheckBox>
+      </ui:InfoBar.Content>
+      <ui:InfoBar.ActionButton>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="accent" Command="{Binding ConfirmDeleteCommand}" Content="Move to _ToDelete" />
+          <Button Command="{Binding CancelDeleteCommand}" Content="Cancel" />
+        </StackPanel>
+      </ui:InfoBar.ActionButton>
+    </ui:InfoBar>
+    <Panel>
+      <ScrollViewer>
+        <ItemsControl x:Name="Cards" ItemsSource="{Binding PackCards}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><WrapPanel ItemSpacing="12" LineSpacing="12" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Classes="packcard" Width="230" Padding="0" HorizontalContentAlignment="Stretch"
+                      Command="{Binding $parent[UserControl].DataContext.OpenPackCommand}" CommandParameter="{Binding}"
+                      ToolTip.Tip="Show this pack's assets in Library. Right-click to delete the pack.">
+                <Button.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="Open in Library" Command="{Binding OpenCommand}" />
+                    <MenuItem Header="🗑 Delete pack…" Command="{Binding DeleteCommand}" />
+                  </ContextMenu>
+                </Button.ContextMenu>
+                <StackPanel>
+                  <Border Classes="well" Height="150" CornerRadius="6,6,0,0">
+                    <Panel>
+                      <TextBlock Text="{Binding Glyph}" FontSize="52" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.45" />
+                      <Image Source="{Binding Cover.Thumbnail}" Stretch="Uniform" Margin="6" />
+                    </Panel>
+                  </Border>
+                  <StackPanel Margin="12,8,12,10" Spacing="2">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Vendor}" Classes="dim" FontSize="12" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Counts}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                    <DockPanel Margin="0,2,0,0">
+                      <TextBlock DockPanel.Dock="Right" Text="{Binding Size}" Classes="dim" FontSize="12" />
+                      <TextBlock Text="{Binding LicenceText}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                 Classes.warn="{Binding NeedsLicence}" Classes.dim="{Binding !NeedsLicence}" />
+                    </DockPanel>
+                  </StackPanel>
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <StackPanel IsVisible="{Binding !PackCards.Count}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+        <TextBlock Text="📦" FontSize="48" HorizontalAlignment="Center" Opacity="0.6" />
+        <TextBlock Text="No packs to show" Classes="h" HorizontalAlignment="Center" />
+      </StackPanel>
+    </Panel>
+  </DockPanel>
+</UserControl>

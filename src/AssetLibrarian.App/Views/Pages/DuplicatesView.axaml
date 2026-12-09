@@ -1,0 +1,32 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AssetLibrarian.App.Views.Pages.DuplicatesView">
+  <DockPanel Margin="28,20,28,20">
+    <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
+      <Button Content="← Back" Command="{Binding DismissCommand}" />
+      <TextBlock Text="Duplicates and overlaps" Classes="title" FontSize="24" />
+      <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" Classes="dim" />
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="12" Margin="0,12,0,0" HorizontalAlignment="Right">
+      <TextBlock VerticalAlignment="Center" Classes="dim" Text="Opens a review list. You tick what goes; nothing is deleted automatically." />
+      <Button Content="Suggest removing extra copies…" Command="{Binding ProposeDeletesCommand}" Classes="accent" />
+    </StackPanel>
+    <TabControl>
+      <TabItem Header="Overlapping packs">
+        <ListBox ItemsSource="{Binding Overlaps}" Background="Transparent">
+          <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,4" /></DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+      </TabItem>
+      <TabItem Header="Shared package content">
+        <ListBox ItemsSource="{Binding Shared}" Background="Transparent">
+          <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,4" /></DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+      </TabItem>
+      <TabItem Header="Identical files">
+        <ListBox ItemsSource="{Binding Groups}" Background="Transparent">
+          <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" FontSize="12" Margin="0,4" /></DataTemplate></ListBox.ItemTemplate>
+        </ListBox>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</UserControl>

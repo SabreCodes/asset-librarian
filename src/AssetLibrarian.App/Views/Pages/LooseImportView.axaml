@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AssetLibrarian.App.Views.Pages.LooseImportView">
+  <StackPanel Margin="28,20,28,20" Spacing="14" MaxWidth="760" HorizontalAlignment="Left">
+    <Button Content="← Back" Command="{Binding DismissCommand}" ToolTip.Tip="Leave without importing anything" />
+    <TextBlock Text="Import single files" Classes="title" FontSize="24" />
+    <TextBlock Text="{Binding Intro}" TextWrapping="Wrap" />
+    <Border Classes="card">
+      <StackPanel Spacing="12">
+        <StackPanel Spacing="4">
+          <RadioButton GroupName="how" IsChecked="{Binding OnePack}" Content="One new pack with all of them" />
+          <StackPanel Orientation="Horizontal" Spacing="8" Margin="28,0,0,0">
+            <TextBlock Text="Pack name" VerticalAlignment="Center" />
+            <TextBox Text="{Binding PackName}" MinWidth="300" />
+          </StackPanel>
+        </StackPanel>
+        <RadioButton GroupName="how" IsChecked="{Binding ManyPacks}" Content="One pack per file" />
+        <StackPanel Spacing="4" IsVisible="{Binding HasPacks}">
+          <RadioButton GroupName="how" IsChecked="{Binding ExistingPack}" Content="Add them to a pack I already have" />
+          <ComboBox ItemsSource="{Binding Packs}" SelectedItem="{Binding ChosenPack}" MinWidth="420" Margin="28,0,0,0"
+                    PlaceholderText="Choose the pack" />
+          <TextBlock Classes="dim" FontSize="12" Margin="28,0,0,0" TextWrapping="Wrap"
+                     Text="They go in that pack's folder with its author, tags and licence. Files already there are never overwritten." />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <TextBlock Classes="dim" TextWrapping="Wrap" Text="Next you'll see the usual import review (place, tags, licence, previews). The files are copied into the library; nothing changes until you click Import." />
+    <Button Classes="accent" Content="Continue" Command="{Binding ContinueCommand}" HorizontalAlignment="Left" />
+  </StackPanel>
+</UserControl>

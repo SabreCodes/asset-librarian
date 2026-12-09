@@ -1,0 +1,303 @@
+<wnd:AppWindow xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="using:FluentAvalonia.UI.Controls"
+        xmlns:wnd="using:FluentAvalonia.UI.Windowing"
+        xmlns:pages="using:AssetLibrarian.App.Views.Pages"
+        x:Class="AssetLibrarian.App.Views.MainWindow"
+        Title="Asset Librarian" Icon="avares://AssetLibrarian/Assets/app.ico" Width="1500" Height="920" MinWidth="1000" MinHeight="620"
+        Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+  <wnd:AppWindow.Resources>
+    <FontFamily x:Key="Emoji">Segoe UI Emoji</FontFamily>
+  </wnd:AppWindow.Resources>
+  <Panel>
+  <DockPanel>
+    <!-- Status bar: what's happening, selection, progress -->
+    <Border DockPanel.Dock="Bottom" Padding="16,6" BorderThickness="0,1,0,0"
+            BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Background="{DynamicResource LayerFillColorDefaultBrush}">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding IsBusy}" Padding="10,2" />
+        <ProgressBar DockPanel.Dock="Right" Width="200" Margin="10,0" Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}" IsVisible="{Binding IsBusy}" VerticalAlignment="Center" />
+        <TextBlock DockPanel.Dock="Right" Text="{Binding SelectionText}" Margin="12,0" VerticalAlignment="Center" Classes="dim" />
+        <!-- Sits under the Settings button at the bottom of the side bar (the side bar is 230 wide, minus this bar's padding). -->
+        <StackPanel DockPanel.Dock="Left" Width="214" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <TextBlock Text="{Binding AppVersion}" VerticalAlignment="Center" Classes="dim" FontSize="12"
+                     ToolTip.Tip="The version of Asset Librarian you're running (matches the release name on GitHub)" />
+          <Button Command="{Binding CheckForUpdatesCommand}" IsVisible="{Binding !UpdateReady}" Padding="6,0" FontSize="11" Background="Transparent"
+                  ToolTip.Tip="Check GitHub for a newer version"><TextBlock Text="Check for updates" Classes="dim" FontSize="11" /></Button>
+          <Button Command="{Binding RestartToUpdateCommand}" IsVisible="{Binding UpdateReady}" Classes="accent" Padding="8,1" FontSize="11"
+                  ToolTip.Tip="{Binding UpdateText, StringFormat='{}{0}. Click to restart into it now, or it installs next time you open the app.'}">
+            <TextBlock Text="⬆ Restart to update" FontSize="11" />
+          </Button>
+        </StackPanel>
+        <TextBlock Text="{Binding Status}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      </DockPanel>
+    </Border>
+
+    <ui:NavigationView x:Name="Nav" PaneDisplayMode="Left" IsSettingsVisible="True" IsBackButtonVisible="False"
+                       OpenPaneLength="230" AlwaysShowHeader="False" PaneTitle="Asset Librarian">
+      <ui:NavigationView.MenuItems>
+        <ui:NavigationViewItem Content="Library" Tag="library" ToolTip.Tip="Browse, search and preview your assets">
+          <ui:NavigationViewItem.IconSource><ui:FontIconSource Glyph="📚" FontFamily="{StaticResource Emoji}" /></ui:NavigationViewItem.IconSource>
+        </ui:NavigationViewItem>
+        <ui:NavigationViewItem Content="Packs" Tag="packs" ToolTip.Tip="Every pack as a card: click one to see its assets">
+          <ui:NavigationViewItem.IconSource><ui:FontIconSource Glyph="📦" FontFamily="{StaticResource Emoji}" /></ui:NavigationViewItem.IconSource>
+        </ui:NavigationViewItem>
+        <ui:NavigationViewItemSeparator />
+        <ui:NavigationViewItem Content="Import" Tag="import">
+          <ui:NavigationViewItem.IconSource><ui:FontIconSource Glyph="📥" FontFamily="{StaticResource Emoji}" /></ui:NavigationViewItem.IconSource>
+        </ui:NavigationViewItem>
+        <ui:NavigationViewItem Content="Tools" Tag="tools" ToolTip.Tip="Synty downloads, store download scripts, splitting .blend and FBX files, tidy-up, duplicates and tag fixes">
+          <ui:NavigationViewItem.IconSource><ui:FontIconSource Glyph="🧰" FontFamily="{StaticResource Emoji}" /></ui:NavigationViewItem.IconSource>
+        </ui:NavigationViewItem>
+        <ui:NavigationViewItem Content="Delete list" Tag="deletes">
+          <ui:NavigationViewItem.IconSource><ui:FontIconSource Glyph="🗑" FontFamily="{StaticResource Emoji}" /></ui:NavigationViewItem.IconSource>
+        </ui:NavigationViewItem>
+        <ui:NavigationViewItem Content="History" Tag="history" ToolTip.Tip="Undo earlier moves">
+          <ui:NavigationViewItem.IconSource><ui:FontIconSource Glyph="↩" FontFamily="{StaticResource Emoji}" /></ui:NavigationViewItem.IconSource>
+        </ui:NavigationViewItem>
+        <ui:NavigationViewItemSeparator />
+        <ui:NavigationViewItem Content="Projects" Tag="unity" ToolTip.Tip="Your Unity projects and the assets linked to them">
+          <ui:NavigationViewItem.IconSource><ui:FontIconSource Glyph="🎮" FontFamily="{StaticResource Emoji}" /></ui:NavigationViewItem.IconSource>
+        </ui:NavigationViewItem>
+      </ui:NavigationView.MenuItems>
+
+      <Panel>
+        <pages:LibraryPage x:Name="LibraryPage" />
+        <pages:PacksPage x:Name="PacksPage" IsVisible="False" />
+
+        <pages:ToolPage x:Name="ImportPage" Glyph="📥" Title="Import" IsVisible="False"
+                        Description="Bring packs into your library one at a time: archives, .blend files, Unity packages, or single models, textures and sounds. For each pack you see what's inside, where it will go, its tags and its licence, with previews. Mac junk is left out, and nothing changes until you click Import. Every pack needs a licence, which is kept once in the _Licenses folder.">
+          <pages:ToolPage.Actions>
+            <StackPanel Spacing="12">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <SplitButton Classes="accent" Command="{Binding ImportFilesCommand}" FontSize="16" Padding="18,10"
+                             ToolTip.Tip="Pick anything the app can import: archives, .blend files, Unity packages, models, textures and sounds. The arrow picks one type only.">
+                  <TextBlock Text="📥 Import…" />
+                  <SplitButton.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                      <MenuItem Header="Archives (.zip, .rar, .7z)" Command="{Binding ImportFilesCommand}" CommandParameter="Archives (.zip, .rar, .7z)" />
+                      <MenuItem Header="Blender files (.blend)" Command="{Binding ImportFilesCommand}" CommandParameter="Blender files (.blend)" />
+                      <MenuItem Header="Unity packages (.unitypackage)" Command="{Binding ImportFilesCommand}" CommandParameter="Unity packages (.unitypackage)" />
+                      <MenuItem Header="3D models (.fbx, .obj, .gltf, .glb, .dae)" Command="{Binding ImportFilesCommand}" CommandParameter="3D models (.fbx, .obj, .gltf, .glb, .dae)" />
+                      <MenuItem Header="Textures and images (.png, .jpg, .tga, .psd...)" Command="{Binding ImportFilesCommand}" CommandParameter="Textures and images (.png, .jpg, .tga, .psd...)" />
+                      <MenuItem Header="Sounds (.wav, .mp3, .ogg, .flac)" Command="{Binding ImportFilesCommand}" CommandParameter="Sounds (.wav, .mp3, .ogg, .flac)" />
+                    </MenuFlyout>
+                  </SplitButton.Flyout>
+                </SplitButton>
+                <Button Classes="big" Command="{Binding ImportArchivesInLibraryCommand}" ToolTip.Tip="Review the zip, rar and 7z files already in your library (e.g. in ~ TO SORT ~). Kept archives in _Archives are left alone."><TextBlock Text="🗂 Review archives already in the library" /></Button>
+              </StackPanel>
+            </StackPanel>
+          </pages:ToolPage.Actions>
+        </pages:ToolPage>
+
+        <pages:ToolPage x:Name="ToolsPage" Glyph="🧰" Title="Tools" IsVisible="False"
+                        Description="Extra jobs for your library. Each one shows you what it will do before anything changes, and moves can be undone from History.">
+          <pages:ToolPage.Actions>
+            <StackPanel Spacing="12" MaxWidth="900" HorizontalAlignment="Left">
+              <Border Classes="card">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="🧹 Tidy up" FontWeight="SemiBold" />
+                  <TextBlock Classes="dim" TextWrapping="Wrap" Text="Builds a preview of a tidy folder layout (Domain / Author / Pack / type, the way Unity packs are laid out) and offers to extract any zips first. Nothing moves until you click 'Move ticked files'." />
+                  <Button Command="{Binding OrganiseCommand}" HorizontalAlignment="Left"><TextBlock Text="Preview a tidy-up" /></Button>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="👯 Duplicates" FontWeight="SemiBold" />
+                  <TextBlock Classes="dim" TextWrapping="Wrap" Text="Finds identical files, packs that overlap, and shared content repeated across Unity packages. Changes nothing: from the results you can build a delete list to review." />
+                  <Button Command="{Binding DuplicatesCommand}" HorizontalAlignment="Left"><TextBlock Text="Find duplicates" /></Button>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="✂ Split .blend files" FontWeight="SemiBold" />
+                  <TextBlock Classes="dim" TextWrapping="Wrap" Text="Uses Blender (free, blender.org) to save each model in a .blend as its own FBX. Reviewing lets you check the grouping (names, copies, textures) and import them like a pack. The .blend files themselves are never changed." />
+                  <WrapPanel>
+                    <Button Command="{Binding ImportBlendsInLibraryCommand}" Margin="0,0,8,6" ToolTip.Tip="One .blend at a time: check the grouping, then licence and place"><TextBlock Text="Review the .blends in my library" /></Button>
+                    <Button Command="{Binding SplitBlendFilesCommand}" Margin="0,0,8,6" ToolTip.Tip="Pick .blend files: each model is saved as an FBX in a '(split)' folder next to the file"><TextBlock Text="Split chosen .blend files…" /></Button>
+                    <Button Command="{Binding SplitAllBlendsCommand}" Margin="0,0,8,6" ToolTip.Tip="The quick way: one FBX per top-level object into _Inbox, no checking"><TextBlock Text="Quick split all (no review)" /></Button>
+                  </WrapPanel>
+                  <TextBlock x:Name="BlenderState" Classes="dim" TextWrapping="Wrap" />
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="✂ Split FBX or OBJ files" FontWeight="SemiBold" />
+                  <TextBlock Classes="dim" TextWrapping="Wrap" Text="For an FBX or OBJ that holds several models: Blender saves each one as its own FBX in a '(split)' folder next to the file. The original file is not changed, and a file with only one model is left alone." />
+                  <Button Command="{Binding SplitFbxFilesCommand}" HorizontalAlignment="Left"><TextBlock Text="Split chosen FBX / OBJ files…" /></Button>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="📥 Synty downloads" FontWeight="SemiBold" />
+                  <TextBlock Classes="dim" TextWrapping="Wrap" Text="Packs each Synty pack's Unity package, SourceFiles zip and icon from your Downloads folder into '~ TO SORT ~\Synty - &lt;pack&gt;.zip' with a 'Synty licence.txt'. Then import them on the Import page." />
+                  <Button Command="{Binding ImportDownloadsCommand}" HorizontalAlignment="Left"><TextBlock Text="Choose downloads folder…" /></Button>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="🌐 Store download scripts" FontWeight="SemiBold" />
+                  <TextBlock Classes="dim" TextWrapping="Wrap" Text="A script for the Tampermonkey browser extension that downloads what you own from a store into folders named after each pack, ready to import. Stores whose terms forbid scripted downloads get none, and a red warning shows where using one could break a store's terms." />
+                  <ComboBox ItemsSource="{Binding StoreScripts}" SelectedItem="{Binding ChosenStore}" MinWidth="240">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate>
+                        <TextBlock Text="{Binding Store}" />
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                  <TextBlock TextWrapping="Wrap" FontSize="12" Text="{Binding ChosenStore.Terms}" />
+                  <ui:InfoBar Severity="Error" IsOpen="{Binding ChosenStore.HasWarning}" IsClosable="False" Title="Could break this store's terms" Message="{Binding ChosenStore.Warning}" />
+                  <SelectableTextBlock TextWrapping="Wrap" FontSize="12" Text="{Binding ChosenStore.Steps}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Classes="accent" Command="{Binding CopyStoreScriptCommand}" IsVisible="{Binding ChosenStore.Available}"><TextBlock Text="📋 Copy script" /></Button>
+                    <Button Command="{Binding OpenStorePageCommand}"><TextBlock Text="Open the store page" /></Button>
+                  </StackPanel>
+                  <TextBlock Classes="dim" TextWrapping="Wrap" Text="{Binding ScriptStatus}" IsVisible="{Binding ScriptStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="🏷 Author and vendor tags" FontWeight="SemiBold" />
+                  <TextBlock Classes="dim" TextWrapping="Wrap" Text="Packs imported by older versions were tagged 'Vendor/&lt;who made it&gt;'. This gives them 'Author/&lt;who made it&gt;' and 'Vendor/&lt;where it came from&gt;' instead. Check shows the changes first; only tags change." />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Command="{Binding PreviewCreditFixCommand}"><TextBlock Text="Check" /></Button>
+                    <Button Classes="accent" Command="{Binding ApplyCreditFixCommand}" IsVisible="{Binding CreditFixReady}"><TextBlock Text="Apply these changes" /></Button>
+                  </StackPanel>
+                  <SelectableTextBlock Text="{Binding CreditFixText}" TextWrapping="Wrap" FontSize="12" IsVisible="{Binding CreditFixText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </pages:ToolPage.Actions>
+        </pages:ToolPage>
+
+        <pages:ToolPage x:Name="DeletesPage" Glyph="🗑" Title="Delete list" IsVisible="False"
+                        Description="Everything you deleted waits here in _ToDelete: Put back returns it, Delete permanently removes it for good. You can also open a list of suggested deletions (for example one Claude made) and tick what goes.">
+          <pages:ToolPage.Actions>
+            <StackPanel Spacing="12">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button Classes="accent big" Command="{Binding ImportDeleteListCommand}"><TextBlock Text="🗑 Open a delete list…" /></Button>
+                <Button Classes="big" Command="{Binding ReviewQuarantineCommand}" ToolTip.Tip="Empty all of _ToDelete at once (you type DELETE to confirm)"><TextBlock Text="📂 Empty all of _ToDelete…" /></Button>
+              </StackPanel>
+              <TextBlock Text="In _ToDelete" Classes="h" Margin="0,8,0,0" />
+              <TextBlock Text="{Binding BinsSummary}" TextWrapping="Wrap" Classes="dim" />
+              <ui:InfoBar Severity="Error" IsOpen="{Binding PurgePending}" IsClosable="False" Title="Delete permanently" Message="{Binding PurgeText}">
+                <ui:InfoBar.ActionButton>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Classes="accent" Command="{Binding ConfirmPurgeCommand}" Content="Yes, delete for good" />
+                    <Button Command="{Binding CancelPurgeCommand}" Content="Cancel" />
+                  </StackPanel>
+                </ui:InfoBar.ActionButton>
+              </ui:InfoBar>
+              <ItemsControl ItemsSource="{Binding Bins}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Classes="card" Margin="0,0,0,6" Padding="12,8">
+                      <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                          <Button Content="↩ Put back" Command="{Binding PutBackCommand}" ToolTip.Tip="Move these files back where they were" />
+                          <Button Content="Delete permanently" Command="{Binding DeleteCommand}" ToolTip.Tip="Remove these files for good (asks first)" />
+                        </StackPanel>
+                        <StackPanel VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding Detail}" Classes="dim" FontSize="12" />
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </pages:ToolPage.Actions>
+        </pages:ToolPage>
+
+        <pages:ToolPage x:Name="HistoryPage" Glyph="↩" Title="History" IsVisible="False"
+                        Description="Every batch of moves the app has made (tidy-ups, imports, splits, moves to _ToDelete). Pick one to put those files back where they were.">
+          <pages:ToolPage.Actions>
+            <StackPanel Spacing="12">
+              <Border Classes="card" Padding="4">
+                <Panel>
+                  <TextBlock x:Name="HistoryEmpty" Text="Nothing to undo yet." Classes="dim" Margin="12" />
+                  <ListBox x:Name="HistoryList" MaxHeight="460" Background="Transparent" />
+                </Panel>
+              </Border>
+              <Button x:Name="UndoSelected" Classes="accent big" HorizontalAlignment="Left" IsEnabled="False"><TextBlock Text="↩ Undo selected batch" /></Button>
+            </StackPanel>
+          </pages:ToolPage.Actions>
+        </pages:ToolPage>
+
+        <pages:ToolPage x:Name="UnityPage" Glyph="🎮" Title="Projects" IsVisible="False"
+                        Description="Link library assets to a Unity project. The files stay in your library; the app copies each one (with its textures and materials) into the project and remembers exactly which files it put there. Sync puts back anything missing. Removing an asset takes the app's copies out of Unity again, after a warning, and they go to _ToDelete so you can put them back.">
+          <pages:ToolPage.Actions>
+            <StackPanel Spacing="12">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <ComboBox ItemsSource="{Binding ProjectChoices}" SelectedItem="{Binding SelectedProject}" MinWidth="320" PlaceholderText="No project yet">
+                  <ComboBox.ItemTemplate><DataTemplate><StackPanel>
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding UnityPath}" Classes="dim" FontSize="11" />
+                  </StackPanel></DataTemplate></ComboBox.ItemTemplate>
+                </ComboBox>
+                <Button Command="{Binding AddProjectFolderCommand}" VerticalAlignment="Stretch"><TextBlock Text="➕ Add project…" /></Button>
+                <Button Command="{Binding OpenProjectFolderCommand}" VerticalAlignment="Stretch" ToolTip.Tip="Open the project folder in Explorer"><TextBlock Text="📁" /></Button>
+              </StackPanel>
+              <ui:SettingsExpander Header="Asset Librarian add-on" Description="A small Editor script so Unity picks up what the app copies in and selects it. Without it, switch to Unity and it imports them anyway; packages open through Windows.">
+                <ui:SettingsExpander.IconSource><ui:FontIconSource Glyph="🧩" FontFamily="{StaticResource Emoji}" /></ui:SettingsExpander.IconSource>
+                <ui:SettingsExpander.Footer><Button Content="Install add-on" Command="{Binding InstallUnityAddonCommand}" /></ui:SettingsExpander.Footer>
+              </ui:SettingsExpander>
+              <ui:SettingsExpander Header="AI catalogue for this project" Description="{Binding ProjectCatalogueText}">
+                <ui:SettingsExpander.IconSource><ui:FontIconSource Glyph="☁" FontFamily="{StaticResource Emoji}" /></ui:SettingsExpander.IconSource>
+                <ui:SettingsExpander.Footer><ToggleSwitch IsChecked="{Binding ProjectInCatalogue}" OnContent="Included" OffContent="Left out" /></ui:SettingsExpander.Footer>
+                <ui:SettingsExpanderItem Content="Repo for this project's catalogue" Description="Leave empty to keep it in your master catalogue repo (Settings). Your token needs Contents: Read and write on it.">
+                  <ui:SettingsExpanderItem.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBox Text="{Binding ProjectCatalogueRepo}" Watermark="owner/repo" MinWidth="220" />
+                      <Button Content="Use the project's repo" Command="{Binding DetectProjectRepoCommand}" ToolTip.Tip="Reads the project folder's git settings to find its GitHub repo" />
+                      <Button Content="Save" Command="{Binding SaveProjectCatalogueCommand}" />
+                    </StackPanel>
+                  </ui:SettingsExpanderItem.Footer>
+                </ui:SettingsExpanderItem>
+              </ui:SettingsExpander>
+              <TextBlock Text="{Binding ProjectSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Classes="accent" Command="{Binding SyncProjectCommand}" ToolTip.Tip="Copy in anything missing. Never overwrites a file."><TextBlock Text="🔄 Sync" /></Button>
+                <Button Command="{Binding TickAllLinksCommand}"><TextBlock Text="☑ Tick all" /></Button>
+                <Button Command="{Binding AskRemoveFromProjectCommand}"><TextBlock Text="➖ Remove ticked from project…" /></Button>
+                <Button Command="{Binding PutBackRemovalCommand}" IsEnabled="{Binding CanPutBack}" ToolTip.Tip="Undo the last removal from this project"><TextBlock Text="↩ Put back last removal" /></Button>
+              </StackPanel>
+              <ui:InfoBar Severity="Warning" IsOpen="{Binding RemovalPending}" IsClosable="False" Title="Remove from project" Message="{Binding RemovalText}">
+                <ui:InfoBar.ActionButton>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Classes="accent" Command="{Binding ConfirmRemoveCommand}" Content="Yes, remove them" />
+                    <Button Command="{Binding CancelRemoveCommand}" Content="Cancel" />
+                  </StackPanel>
+                </ui:InfoBar.ActionButton>
+              </ui:InfoBar>
+              <ItemsControl ItemsSource="{Binding ProjectLinks}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <Border Classes="card" Margin="0,0,0,6" Padding="12,8">
+                      <DockPanel>
+                        <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsChecked}" VerticalAlignment="Center" />
+                        <TextBlock DockPanel.Dock="Left" Text="{Binding Glyph}" FontFamily="{StaticResource Emoji}" FontSize="20" Margin="4,0,12,0" VerticalAlignment="Center" />
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding StatusText}" VerticalAlignment="Center" Margin="12,0,0,0"
+                                   Classes.warn="{Binding HasProblem}" Classes.dim="{Binding !HasProblem}" />
+                        <StackPanel VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Text="{Binding Details}" Classes="dim" FontSize="11" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </pages:ToolPage.Actions>
+        </pages:ToolPage>
+
+        <pages:ToolPage x:Name="SettingsPage" IsVisible="False" />
+      </Panel>
+    </ui:NavigationView>
+  </DockPanel>
+  <!-- First-run setup covers the whole window until it's finished -->
+  <Border x:Name="SetupHost" IsVisible="False" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" />
+  </Panel>
+</wnd:AppWindow>

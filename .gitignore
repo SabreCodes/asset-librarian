@@ -1,0 +1,13 @@
+bin/
+obj/
+*.user
+.vs/
+.idea/
+publish/
+TestResults/
+# Never commit assets or the local catalogue database
+*.fbx
+*.unitypackage
+*.wav
+*.zip
+.assetlibrarian/

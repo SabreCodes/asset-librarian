@@ -1,0 +1,19 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AssetLibrarian.App.Views.Pages.ToolPage"
+             x:Name="Root">
+  <!-- One sidebar section: a short explanation with its buttons, which a result page (preview, review list) replaces. -->
+  <Panel>
+    <ScrollViewer x:Name="Landing">
+      <StackPanel Margin="36,28,36,28" Spacing="16" MaxWidth="900" HorizontalAlignment="Left">
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <TextBlock Text="{Binding Glyph, ElementName=Root}" FontSize="28" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding Title, ElementName=Root}" Classes="title" VerticalAlignment="Center" />
+        </StackPanel>
+        <TextBlock Text="{Binding Description, ElementName=Root}" TextWrapping="Wrap" Classes="dim" FontSize="14" />
+        <ContentControl Content="{Binding Actions, ElementName=Root}" />
+      </StackPanel>
+    </ScrollViewer>
+    <ContentControl x:Name="ResultHost" IsVisible="False" />
+  </Panel>
+</UserControl>

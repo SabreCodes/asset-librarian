@@ -1,0 +1,83 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test
+        run: dotnet test tests/AssetLibrarian.Tests -c Release
+
+      - name: Publish Windows app
+        # The version shown under Settings in the app matches the release tag (v0.3.<run number>).
+        run: dotnet publish src/AssetLibrarian.App -c Release -r win-x64 --self-contained true -o publish/AssetLibrarian -p:Version=0.3.${{ github.run_number }} -p:UpdateRepo=https://github.com/${{ github.repository }}
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          Copy-Item docs/SETUP.md publish/AssetLibrarian/
+          Compress-Archive -Path publish/AssetLibrarian/* -DestinationPath AssetLibrarian-win-x64.zip
+
+      # Installer + updates (Velopack, MIT licence). Builds AssetLibrarian-win-Setup.exe and the update packages the
+      # app downloads. The zip above stays as a portable copy (it doesn't update itself).
+      - name: Installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dotnet tool install -g vpk --version 1.2.161
+          # Previous release, so updates can be small "delta" downloads. None yet on the first run: that's fine.
+          vpk download github --repoUrl https://github.com/${{ github.repository }} --token $env:GH_TOKEN -o Releases
+          if ($LASTEXITCODE -ne 0) { Write-Host "No earlier installer release to compare with."; $global:LASTEXITCODE = 0 }
+          # --msi also builds an .msi (a Windows Installer wizard: licence page, then "just me" or "everyone on this PC").
+          # Both installers add Desktop and Start menu shortcuts; either can be turned off later in Settings > Shortcuts.
+          Copy-Item LICENSE LICENSE.md
+          vpk pack -u AssetLibrarian -v 0.3.${{ github.run_number }} -p publish/AssetLibrarian -e AssetLibrarian.exe `
+            --packTitle "Asset Librarian" --packAuthors "${{ github.repository_owner }}" --icon src/AssetLibrarian.App/Assets/app.ico --noPortable `
+            --shortcuts "Desktop,StartMenuRoot" --msi --instLocation Either --instLicense LICENSE.md -o Releases
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem Releases
+
+      # A copy to test a PR build with. Releases hold the real downloads, so keep this short (Actions storage is
+      # small), and never let a full storage quota stop the release step below.
+      - uses: actions/upload-artifact@v5
+        continue-on-error: true
+        with:
+          name: AssetLibrarian-win-x64
+          retention-days: 3
+          path: |
+            AssetLibrarian-win-x64.zip
+            Releases/*-Setup.exe
+            Releases/*.msi
+
+      # Every merge to main becomes a downloadable release (Releases > Latest on the repo page).
+      - name: Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v0.3.${{ github.run_number }}"
+          vpk upload github --repoUrl https://github.com/${{ github.repository }} --token $env:GH_TOKEN -o Releases `
+            --publish --releaseName "Asset Librarian $tag" --tag $tag
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release upload $tag AssetLibrarian-win-x64.zip
+          # The .msi, in case the upload above didn't already add it (--clobber replaces it if it did).
+          Get-ChildItem Releases/*.msi | ForEach-Object { gh release upload $tag $_.FullName --clobber }
+          $setup = (Get-ChildItem Releases/*-Setup.exe).Name
+          $msi = (Get-ChildItem Releases/*.msi | Select-Object -First 1).Name
+          gh release edit $tag --latest --notes "**Install:** download $setup and run it. It installs for your Windows user (no admin needed) and adds Start menu and Desktop shortcuts. The app then updates itself.`n`n**Prefer a wizard?** $msi asks for the licence and whether to install for just you or everyone on the PC (that one needs admin). Turn either shortcut off in the app under Settings > Shortcuts.`n`nWindows may say 'Windows protected your PC' because the installer isn't code-signed: click **More info**, then **Run anyway**.`n`n**Portable:** AssetLibrarian-win-x64.zip runs from any folder but doesn't update itself."

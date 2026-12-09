@@ -1,0 +1,113 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using AssetLibrarian.Core.Export;
+using AssetLibrarian.Core.Model;
+using AssetLibrarian.Core.Organising;
+using AssetLibrarian.Core.Scanning;
+
+namespace AssetLibrarian.App.ViewModels;
+
+/// <summary>One pack in the pack browser grid.</summary>
+public sealed class PackCard
+{
+    public PackCard(PackInfo info, LibraryView view, AssetItem? cover, string counts)
+    {
+        Info = info; View = view; Cover = cover; Counts = counts;
+    }
+    public PackInfo Info { get; }
+    public LibraryView View { get; }
+    /// <summary>The picture on the card: the pack's own icon/preview image if it has one, else its first model.</summary>
+    public AssetItem? Cover { get; }
+    public string Name => Info.Name;
+    public string Vendor => Info.Vendor + (string.IsNullOrWhiteSpace(Info.Origin) ? "" : " · from " + Info.Origin) + (View.ShowName ? " · " + View.Entry.Name : "");
+    public string Counts { get; }
+    public bool NeedsLicence => string.IsNullOrWhiteSpace(Info.Licence) || Info.Licence == "Unknown";
+    public string LicenceText => NeedsLicence ? "⚠ No licence" : "📜 " + Info.Licence;
+    public string Size => CatalogueExporter.Bytes(Info.TotalBytes);
+    public System.Windows.Input.ICommand? DeleteCommand { get; init; }
+    public System.Windows.Input.ICommand? OpenCommand { get; init; }
+    public string Glyph => Info.Domain switch { "3D" => "🧊", "Audio" => "🔊", "VFX" => "✨", "2D" => "🖼", _ => "📦" };
+}
+
+/// <summary>The Packs page: every pack as a card; clicking one shows its assets in Library.</summary>
+public partial class MainViewModel
+{
+    public ObservableCollection<PackCard> PackCards { get; } = new();
+    public static IReadOnlyList<string> PackDomains { get; } = new[] { "All areas", "3D", "Audio", "VFX", "2D", "Mixed" };
+    [ObservableProperty] private string _packSearch = "";
+    [ObservableProperty] private string _packDomain = "All areas";
+    [ObservableProperty] private bool _packsNeedingLicenceOnly;
+    [ObservableProperty] private string _packBrowserSummary = "";
+
+    partial void OnPackSearchChanged(string value) => RefreshPackCards();
+    partial void OnPackDomainChanged(string value) => RefreshPackCards();
+    partial void OnPacksNeedingLicenceOnlyChanged(bool value) => RefreshPackCards();
+
+    private static readonly string[] CoverWords = { "icon", "preview", "cover", "thumbnail", "thumb", "screenshot", "promo", "banner" };
+
+    private static AssetRecord? PickCover(List<AssetRecord> files, LibraryView v)
+    {
+        var loose = files.Where(a => !a.IsInContainer).ToList();
+        var img = loose.Where(a => Classifier.IsPreviewableImage(a.Extension)).ToList();
+        return img.FirstOrDefault(a => CoverWords.Any(w => Path.GetFileNameWithoutExtension(a.Name).Contains(w, StringComparison.OrdinalIgnoreCase)))
+               ?? loose.Where(a => a.Kind == AssetKind.Model && Classifier.IsPreviewableModel(a.Extension))
+                       .OrderByDescending(a => v.Groups?.GroupFor(a.Id) != null).ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault()
+               ?? img.FirstOrDefault(a => a.Kind == AssetKind.Texture && v.Groups?.IsRelatedOnly(a.Id) != true)
+               ?? img.FirstOrDefault();
+    }
+
+    private static string CountsFor(List<AssetRecord> files)
+    {
+        static string Plural(int n, string one) => $"{n:N0} {one}{(n == 1 ? "" : "s")}";
+        var parts = new List<string>();
+        void Add(AssetKind k, string word) { var n = files.Count(a => a.Kind == k); if (n > 0) parts.Add(Plural(n, word)); }
+        Add(AssetKind.Model, "model"); Add(AssetKind.Prefab, "prefab"); Add(AssetKind.Texture, "texture");
+        Add(AssetKind.Audio, "sound"); Add(AssetKind.Animation, "animation"); Add(AssetKind.UnityPackage, "Unity package");
+        return parts.Count == 0 ? Plural(files.Count, "file") : string.Join(" · ", parts.Take(4));
+    }
+
+    internal void RefreshPackCards()
+    {
+        PackCards.Clear();
+        int total = 0, unlicensed = 0;
+        foreach (var v in _views.Where(v => v.Catalogue != null))
+        {
+            var byPack = v.Catalogue!.Assets.GroupBy(a => a.PackKey, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+            foreach (var p in v.Catalogue.Packs.Where(p => !PackDetector.InQuarantine(p.Key)).OrderBy(p => p.Domain).ThenBy(p => p.Vendor).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
+            {
+                total++;
+                var files = byPack.GetValueOrDefault(p.Key) ?? new List<AssetRecord>();
+                var cover = PickCover(files, v);
+                PackCard card = null!;
+                card = new PackCard(p, v, cover == null ? null : new AssetItem(cover, p, v), CountsFor(files))
+                {
+                    DeleteCommand = new RelayCommand(() => AskDeletePack(card)),
+                    OpenCommand = new RelayCommand(() => OpenPack(card)),
+                };
+                if (card.NeedsLicence) unlicensed++;
+                if (PackDomain != "All areas" && !p.Domain.Equals(PackDomain, StringComparison.OrdinalIgnoreCase)) continue;
+                if (PacksNeedingLicenceOnly && !card.NeedsLicence) continue;
+                if (PackSearch.Length > 0 && !PackSearch.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                        .All(w => (p.Name + " " + p.Vendor + " " + p.Licence + " " + p.Origin).Contains(w, StringComparison.OrdinalIgnoreCase))) continue;
+                PackCards.Add(card);
+            }
+        }
+        PackBrowserSummary = total == 0 ? "No packs yet. Import some, or scan your library."
+            : $"{PackCards.Count:N0} of {total:N0} packs" + (unlicensed > 0 ? $" · {unlicensed:N0} still need a licence" : " · every pack has a licence");
+    }
+
+    /// <summary>Opens a pack: Library shows just its assets.</summary>
+    [RelayCommand]
+    private void OpenPack(PackCard? card)
+    {
+        if (card == null) return;
+        if (!string.IsNullOrEmpty(PackFilter)) PackFilter = "";
+        var item = Packs.FirstOrDefault(p => p.Info?.Key == card.Info.Key && (p.View == null || p.View == card.View));
+        if (item == null) { RefreshPacks(); item = Packs.FirstOrDefault(p => p.Info?.Key == card.Info.Key && p.View == card.View); }
+        if (item != null) SelectedPack = item;
+        SearchText = "";
+        Ui.Navigate("library");
+    }
+}
