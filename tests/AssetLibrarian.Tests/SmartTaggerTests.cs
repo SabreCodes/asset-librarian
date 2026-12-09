@@ -153,6 +153,28 @@ public class SmartTaggerTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void A_removed_smart_tag_stays_removed_after_the_file_changes_even_with_no_tags_left()
+    {
+        var dir = Directory.CreateTempSubdirectory("smarttag").FullName;
+        try
+        {
+            var file = Path.Combine(dir, "Crate.obj");
+            File.WriteAllText(file, "o Crate\n");
+            var first = new Scanner(dir).Scan(null);
+            var crate = first.Assets.Single(a => a.Name == "Crate.obj");
+            SmartTagger.Apply(new[] { new SmartTagSuggestion(crate, "Prop/Container", "its name") });
+            SmartTagger.Remove(crate, "Prop/Container");
+            Assert.Empty(crate.Tags);
+            File.WriteAllText(file, "o Crate\nv 0 0 0\n");
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(1));
+            var again = new Scanner(dir).Scan(first).Assets.Single(a => a.Name == "Crate.obj");
+            Assert.NotSame(crate, again);
+            Assert.Equal(new List<string> { "Prop/Container" }, again.RejectedSmartTags);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // ---------- the user's own AI service ----------
 
     private sealed class FakeHandler(Func<HttpRequestMessage, string, (HttpStatusCode, string)> answer) : HttpMessageHandler
