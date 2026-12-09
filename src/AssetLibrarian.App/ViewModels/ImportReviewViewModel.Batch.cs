@@ -56,8 +56,11 @@ public partial class PackSlot : ObservableObject
     public bool LicenceConfirmed
     {
         get => Review?.LicenceConfirmed ?? false;
-        set { if (Review != null && Review.LicenceConfirmed != value) { Review.LicenceConfirmed = value; RefreshStatus(); } }
+        set { if (Review != null && Review.LicenceConfirmed != value) { Review.LicenceConfirmed = value; RefreshStatus(); Changed?.Invoke(); } }
     }
+
+    /// <summary>Set by the import review: a tick here can make the pack ready, so the "Import all" button is worked out again.</summary>
+    public Action? Changed { get; set; }
 
     partial void OnIsCurrentChanged(bool value) => RefreshStatus();
 
@@ -174,6 +177,8 @@ public partial class ImportReviewViewModel
         ImportAllText = ready == 0 ? "Nothing ready to import yet" : ready == waiting ? $"✔ Import all {ready} pack(s)" : $"✔ Import the {ready} ready pack(s)";
         CanImportAll = ready > 0 && !_busy && !IsReadingAll;
     }
+
+    private void WatchSlots() { foreach (var s in Slots) s.Changed = UpdateBatch; }
 
     [RelayCommand] private void PickAll() { foreach (var s in Slots.Where(s => s.CanPick)) s.Picked = true; }
     [RelayCommand] private void PickNone() { foreach (var s in Slots) s.Picked = false; }

@@ -208,6 +208,7 @@ public partial class ImportReviewViewModel : DialogBase
         _main = main;
         foreach (var (label, load) in packs) Slots.Add(new PackSlot(label, load));
         HasSeveral = Slots.Count > 1;
+        WatchSlots();
         _paths = main.Paths!;
         _cat = main.Catalogue!;
         _audio.Stopped += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => IsPlaying = false);

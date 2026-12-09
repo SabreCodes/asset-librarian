@@ -107,6 +107,9 @@ if (args[0] == "batch")
     Save(bw, Path.Combine(dir, "batch-6-after-import-all.png"));
     Console.WriteLine(review.BatchMessage);
     Console.WriteLine(string.Join("\n", review.Slots.Select(s => $"{s.Title}: {s.StatusText}")));
+    // A red licence ticked by hand: the pack becomes ready and "Import all" turns back on.
+    var red = review.Slots.FirstOrDefault(s => s.ShowLicenceTick && !s.LicenceConfirmed);
+    if (red != null) { red.LicenceConfirmed = true; Pump(300); Console.WriteLine($"after ticking {red.Title}: can import all = {review.CanImportAll} ({review.ImportAllText})"); }
     return 0;
 }
 
