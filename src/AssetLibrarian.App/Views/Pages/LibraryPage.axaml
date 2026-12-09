@@ -253,7 +253,31 @@
             </WrapPanel>
             <SelectableTextBlock Text="{Binding Details}" TextWrapping="Wrap" />
             <StackPanel Spacing="6" Margin="0,8,0,0" IsVisible="{Binding Current, Converter={x:Static ObjectConverters.IsNotNull}}">
-              <TextBlock Text="Tags" Classes="h" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Tags" Classes="h" VerticalAlignment="Center" />
+                <Button Padding="8,2" FontSize="12" Content="{Binding SmartTagsButton}" IsVisible="{Binding SmartTagsButton, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                        ToolTip.Tip="Tags Smart Tagging added to this file: see them and remove any that are wrong">
+                  <Button.Flyout>
+                    <Flyout Placement="BottomEdgeAlignedLeft">
+                      <StackPanel Spacing="6" MaxWidth="360">
+                        <TextBlock Text="Added by Smart Tagging" FontWeight="SemiBold" />
+                        <TextBlock Classes="dim" FontSize="12" TextWrapping="Wrap" Text="Remove one that's wrong and it won't be suggested for this file again." />
+                        <ItemsControl ItemsSource="{Binding CurrentSmartTags}">
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                              <DockPanel Margin="0,1">
+                                <Button DockPanel.Dock="Right" Content="✕" Padding="6,0" Command="{Binding RemoveCommand}" ToolTip.Tip="Remove this tag" />
+                                <TextBlock Text="{Binding Tag}" VerticalAlignment="Center" />
+                              </DockPanel>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Content="Remove all smart tags from this file" Command="{Binding RemoveAllSmartTagsHereCommand}" HorizontalAlignment="Left" />
+                      </StackPanel>
+                    </Flyout>
+                  </Button.Flyout>
+                </Button>
+              </StackPanel>
               <DockPanel>
                 <Button DockPanel.Dock="Right" Content="Save" Command="{Binding SaveTagsCommand}" Classes="accent" Margin="6,0,0,0" ToolTip.Tip="Saves on every selected item" />
                 <TextBox Text="{Binding EditTags}" Watermark="e.g. Vehicle/Car, Season/Christmas" />

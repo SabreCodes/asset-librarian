@@ -257,6 +257,7 @@ public partial class MainViewModel : ObservableObject
         if (Single is { } v) { v.Catalogue = Catalogue; v.Rebuild(); }
         RefreshPacks();
         ApplyFilter();
+        RefreshSmartTagCard();
     }
 
     // ---------- Library and scanning ----------
@@ -451,6 +452,7 @@ public partial class MainViewModel : ObservableObject
         Related.Clear(); RelatedNotes = "";
         EditTags = item == null ? "" : string.Join(", ", item.Record.Tags);
         SuggestedTags = item == null ? "" : string.Join(", ", TagSuggester.Suggest(item.Record, item.Pack?.Name).Where(t => !item.Record.Tags.Contains(t)));
+        ShowSmartTagsOf(item);
         var view = item?.View;
         if (item == null || view == null) { Details = ""; return; }
         var paths = view.Paths;
@@ -762,6 +764,7 @@ public partial class MainViewModel : ObservableObject
             if (v?.Catalogue != null) CatalogueStore.Save(v.Paths, v.Catalogue);
         Status = $"Tags saved on {targets.Count} item(s): {string.Join(", ", tags)}";
         if (Current != null) Details = DescribeAsset(Current);
+        ShowSmartTagsOf(Current);
     }
 
     [RelayCommand]

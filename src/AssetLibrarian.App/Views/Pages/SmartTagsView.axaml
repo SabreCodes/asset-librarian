@@ -1,0 +1,35 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AssetLibrarian.App.Views.Pages.SmartTagsView">
+  <DockPanel Margin="28,20,28,20">
+    <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
+      <Button Content="← Back" Command="{Binding DismissCommand}" ToolTip.Tip="Leave without adding any tags" />
+      <TextBlock Text="Smart tags to add" Classes="title" FontSize="24" />
+      <TextBlock TextWrapping="Wrap" Text="{Binding Summary}" Classes="dim" />
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0" HorizontalAlignment="Right">
+      <Button Content="Tick all" Command="{Binding TickAllCommand}" />
+      <Button Content="Untick all" Command="{Binding UntickAllCommand}" />
+      <Button Content="Add ticked tags" Command="{Binding ApplyCommand}" Classes="accent" />
+    </StackPanel>
+    <Border Classes="card" Padding="4">
+      <ListBox ItemsSource="{Binding Rows}" Background="Transparent">
+        <ListBox.ItemTemplate>
+          <DataTemplate>
+            <DockPanel Margin="0,2,16,2">
+              <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Include}" VerticalAlignment="Center" />
+              <StackPanel Spacing="1">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <TextBlock Text="{Binding Tag}" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding Files}" Classes="dim" VerticalAlignment="Center" FontSize="12" />
+                  <TextBlock Text="{Binding Why}" Classes="dim" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <TextBlock Text="{Binding Examples}" Classes="dim" FontSize="12" TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </DockPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Border>
+  </DockPanel>
+</UserControl>

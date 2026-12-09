@@ -72,9 +72,13 @@ public sealed class Scanner
         }
 
         // Tags you gave a file survive it being re-read (e.g. after it changed on disk).
+        // So do smart tags you removed, even from a file left with no tags, so they aren't suggested again.
         foreach (var a in assets)
-            if (a.Tags.Count == 0 && old.TryGetValue(a.Path, out var was) && was.FirstOrDefault(o => o.Id == a.Id) is { Tags.Count: > 0 } w && !ReferenceEquals(w, a))
-                a.Tags = w.Tags;
+            if (a.Tags.Count == 0 && old.TryGetValue(a.Path, out var was) && was.FirstOrDefault(o => o.Id == a.Id) is { } w && !ReferenceEquals(w, a)
+                && (w.Tags.Count > 0 || w.RejectedSmartTags is { Count: > 0 }))
+            {
+                a.Tags = w.Tags; a.SmartTags = w.SmartTags; a.RejectedSmartTags = w.RejectedSmartTags;
+            }
         var cat = new Catalogue
         {
             LibraryRoot = _root, LastScanUtc = DateTime.UtcNow, Assets = assets,

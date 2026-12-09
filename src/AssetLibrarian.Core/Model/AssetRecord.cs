@@ -78,6 +78,12 @@ public sealed class AssetRecord
 
     public List<string> Tags { get; set; } = new();
 
+    /// <summary>Which of <see cref="Tags"/> Smart Tagging added (so they can be shown, removed or all reverted). Null when none.</summary>
+    public List<string>? SmartTags { get; set; }
+
+    /// <summary>Smart tags the user removed from this asset: Smart Tagging won't suggest them here again.</summary>
+    public List<string>? RejectedSmartTags { get; set; }
+
     [JsonIgnore] public bool IsInContainer => InnerPath != null;
 
     [JsonIgnore]

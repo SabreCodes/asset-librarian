@@ -44,6 +44,16 @@ The setup page asks for:
   **🔗 Link other variations…** does the same for models already imported, and shows how many each has.
 - **Tools** page: Tidy up, Duplicates, Split .blend files, Split FBX/OBJ files (one FBX per model, into a
   "(split)" folder), Synty downloads, and the Author and vendor tag fix for packs imported by older versions.
+- **Smart tagging** (Tools page): tags every asset from its name, folders, pack name, the pack's readme and the
+  files around it. **Preview smart tags** lists each tag with how many files get it and why; untick any you don't
+  want, then **Add ticked tags**. It only adds tags, never changes yours. **↶ Revert all smart tags** takes them all
+  back off. In the Library, the **✨ smart** button beside an asset's tags shows its smart tags; ✕ removes one and it
+  won't be suggested for that file again.
+- **Smart tagging with your own AI (optional)**: in **Settings > Smart tagging AI service**, pick the service type
+  (OpenAI-compatible covers most, including Ollama or LM Studio on your own PC; or Anthropic), paste its address,
+  model name and your API key, click **Test**, then **Save settings**. Then tick **Also ask my AI service** on the
+  Tools page. Only file names, folders and pack names are sent, never the files. Your service may charge per
+  request, so the app asks first when it would send more than 5 requests.
 - **Library**: search, filter and preview. Models: drag to turn, right-drag to move, scroll to zoom,
   double-click to reset.
 - **Send to a project**: select assets, then **🎮 Add to <project>**. Their textures and materials come along.
