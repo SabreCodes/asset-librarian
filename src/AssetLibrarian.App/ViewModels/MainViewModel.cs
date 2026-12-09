@@ -68,6 +68,9 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _resultCount = "";
     [ObservableProperty] private string _selectionText = "";
     [ObservableProperty] private string _unityProjectText = "(none)";
+    /// <summary>True on the Source page: the same browser, listing only source files (.blend, .psd, _Source folders...).
+    /// False on the Library page, which leaves them out.</summary>
+    [ObservableProperty] private bool _sourceMode;
 
     // Libraries
     public ObservableCollection<LibraryChoice> LibraryChoices { get; } = new();
@@ -347,6 +350,7 @@ public partial class MainViewModel : ObservableObject
     partial void OnIncludePackageContentsChanged(bool value) => ApplyFilter();
     partial void OnShowTilesChanged(bool value) => ApplyFilter();
     partial void OnBaseAssetsOnlyChanged(bool value) => ApplyFilter();
+    partial void OnSourceModeChanged(bool value) => ApplyFilter();
     partial void OnPackFilterChanged(string value) => RefreshPacks();
     partial void OnSelectedPackChanged(PackItem? value)
     {
@@ -378,12 +382,15 @@ public partial class MainViewModel : ObservableObject
         bool kindSet = SelectedKind != "All kinds" && Enum.TryParse<AssetKind>(SelectedKind, out _);
         var kind = kindSet ? Enum.Parse<AssetKind>(SelectedKind) : AssetKind.Other;
         var all = new List<(AssetRecord A, LibraryView V)>();
-        int hidden = 0;
+        int hidden = 0, sources = 0;
         foreach (var v in _views.Where(v => v.Catalogue != null))
         {
             if (SelectedPack?.View is { } pv && pv != v) continue;
             // Files in _ToDelete are on their way out: the Delete list page deals with them, browsing doesn't show them.
             IEnumerable<AssetRecord> q = v.Catalogue!.Assets.Where(a => !PackDetector.InQuarantine(a.Path));
+            // Source files (.blend, .psd, _Source folders...) have their own page; the Library lists the rest.
+            if (SourceMode) q = q.Where(SourceFiles.IsSource).Concat(v.BlendSources);
+            else q = q.Where(a => { if (!SourceFiles.IsSource(a)) return true; sources++; return false; });
             if (SelectedPack?.Info is { } pi) q = q.Where(a => a.PackKey.Equals(pi.Key, StringComparison.OrdinalIgnoreCase));
             if (!IncludePackageContents) q = q.Where(a => !a.IsInContainer);
             if (kindSet) q = q.Where(a => a.Kind == kind);
@@ -405,12 +412,14 @@ public partial class MainViewModel : ObservableObject
         var packIndex = _views.ToDictionary(v => v, v => v.Catalogue?.PackIndex() ?? new());
         foreach (var (a, v) in all.Take(cap)) Assets.Add(new AssetItem(a, packIndex[v].GetValueOrDefault(a.PackKey), v));
         ResultCount = (all.Count > cap ? $"{all.Count:N0} matches, showing the first {cap:N0} (narrow the search)" : $"{all.Count:N0} items") +
-                      (hidden > 0 ? $" · {hidden:N0} other files hidden by Models only (textures, materials, prefabs...)" : "");
+                      (hidden > 0 ? $" · {hidden:N0} other files hidden by Models only (textures, materials, prefabs...)" : "") +
+                      (!SourceMode && sources > 0 ? $" · {sources:N0} source files are on the Source page" : "");
     }
 
-    /// <summary>What "Models only" keeps: meshes, .blend files, and the packages/archives themselves (click one to look inside).</summary>
+    /// <summary>What "Models only" keeps: meshes, .blend files and other editable originals (on the Source page), and
+    /// the packages/archives themselves (click one to look inside).</summary>
     internal static bool IsModelLike(AssetRecord a) =>
-        a.Kind == AssetKind.Model || a.Extension.Equals(".blend", StringComparison.OrdinalIgnoreCase)
+        a.Kind is AssetKind.Model or AssetKind.SourceArt
         || !a.IsInContainer && a.Kind is AssetKind.UnityPackage or AssetKind.Archive;
 
     public void OnSelectionChanged(IEnumerable<AssetItem> selected)

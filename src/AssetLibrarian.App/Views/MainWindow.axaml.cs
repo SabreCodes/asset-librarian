@@ -21,7 +21,7 @@ public partial class MainWindow : AppWindow, IUiHost
         InitializeComponent();
         _pages = new()
         {
-            ["library"] = LibraryPage, ["packs"] = PacksPage, ["import"] = ImportPage, ["tools"] = ToolsPage,
+            ["library"] = LibraryPage, ["source"] = LibraryPage, ["packs"] = PacksPage, ["import"] = ImportPage, ["tools"] = ToolsPage,
             ["deletes"] = DeletesPage, ["history"] = HistoryPage, ["unity"] = UnityPage,
             ["settings"] = SettingsPage,
         };
@@ -53,9 +53,11 @@ public partial class MainWindow : AppWindow, IUiHost
         if (!_pages.ContainsKey(tag)) tag = "library";
         var leaving = _current;
         _current = tag;
-        foreach (var (k, page) in _pages) page.IsVisible = k == tag;
+        // Library and Source are one page (the same browser, filtered differently).
+        foreach (var page in _pages.Values.Distinct()) page.IsVisible = page == _pages[tag];
         if (leaving == "history" && tag != "history") { var t = _undoPick; _undoPick = null; t?.TrySetResult(null); }
         if (DataContext is not MainViewModel vm) return;
+        if (tag is "library" or "source") vm.SourceMode = tag == "source";
         switch (tag)
         {
             case "history": _ = RefreshHistory(); break;
@@ -181,7 +183,7 @@ public partial class MainWindow : AppWindow, IUiHost
 
     public void SelectAssets(HashSet<string> ids, bool revealMissing)
     {
-        Navigate("library");
+        Navigate(_current == "source" ? "source" : "library");
         LibraryPage.SelectAssets(ids, revealMissing);
     }
 
