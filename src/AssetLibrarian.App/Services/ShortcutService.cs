@@ -90,7 +90,11 @@ public static class ShortcutService
                 var folder = Folder(where);
                 Directory.CreateDirectory(folder);
                 var target = Target(exe);
-                var link = Shell().CreateShortcut(Path.Combine(folder, Name));
+                // Never overwrite: a different shortcut with the same name gets "Asset Librarian (2).lnk" beside it.
+                var file = Path.Combine(folder, Name);
+                for (int i = 2; File.Exists(file); i++)
+                    file = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(Name)} ({i}).lnk");
+                var link = Shell().CreateShortcut(file);
                 link.TargetPath = target;
                 link.WorkingDirectory = Path.GetDirectoryName(target);
                 link.IconLocation = exe + ",0";
