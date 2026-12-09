@@ -42,7 +42,7 @@ public partial class MainViewModel
     /// <summary>After a model loads: the colour picker (and project colour ticks) and the shape picker.</summary>
     private void SetupColoursAndShapes(AssetGroup? g)
     {
-        _shapeGroup = g; _mainModel = _model;
+        _shapeGroup = g; _mainModel = Viewer.Model;
         if (g?.Colours is { Count: > 1 } colours)
         {
             foreach (var c in colours) ModelColourChoices.Add(c.Name);
@@ -74,21 +74,14 @@ public partial class MainViewModel
         return c == null ? default : new Vector2((float)c.U, (float)c.V);
     }
 
-    private void ApplyColour()
-    {
-        if (_model == null) return;
-        var off = ColourOffset();
-        foreach (var m in _model.Meshes) m.UvOffset = off;
-        RenderModel();
-    }
+    private void ApplyColour() => Viewer.SetUvOffset(ColourOffset());
 
     partial void OnModelColourChanged(string? value) => ApplyColour();
 
     partial void OnModelShapeChanged(string? value)
     {
         if (value == null || _shapeGroup is not { } g || Current?.View is not { } view || view.Catalogue == null) return;
-        var textures = _model?.Meshes.Select(m => m.Texture).FirstOrDefault(t => t != null);
-        if (value == MainShape) { if (_mainModel != null) { _model = _mainModel; ApplyColour(); } return; }
+        if (value == MainShape) { if (_mainModel != null && Viewer.Model != _mainModel) { Viewer.ReplaceModel(_mainModel); ApplyColour(); } return; }
         var shape = g.Shapes?.FirstOrDefault(s => s.Name == value);
         var rec = shape == null ? null : view.Catalogue.Assets.FirstOrDefault(a => a.Id.Equals(shape.AssetId, StringComparison.OrdinalIgnoreCase));
         if (rec == null) { Status = $"Can't find the {value} shape in the library any more."; return; }
@@ -97,9 +90,7 @@ public partial class MainViewModel
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 if (_mainModel != main || t.IsFaulted || t.Result == null) return;
-                foreach (var m in t.Result.Meshes) m.Texture = ShowTextures ? textures : null; // shapes share the main model's textures
-                _model = t.Result;
-                _modelTextures = t.Result.Meshes.Select(_ => textures).ToList();
+                Viewer.ReplaceModel(t.Result); // shapes share the main model's textures
                 ApplyColour();
             }));
     }

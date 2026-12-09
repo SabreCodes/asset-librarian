@@ -37,6 +37,57 @@ if (args[0] == "import")
     return 0;
 }
 
+// "previews <library> <outDir> <archive> [more archives]": the import review of several packs: the pack icon shown on
+// opening, the first model with its Part and Texture pickers, one part alone, Plain, then the next pack (preview closed).
+if (args[0] == "previews")
+{
+    var pvm = new MainViewModel();
+    var pw = new MainWindow { DataContext = pvm, Width = 1500, Height = 900 };
+    pw.Show();
+    pvm.OpenLibrary(args[1]);
+    Pump(300);
+    var dir = args[2];
+    var review = new ImportReviewViewModel(pvm, args.Skip(3).ToList());
+    _ = pw.ShowImportReview(review);
+    Pump(2500);
+    Save(pw, Path.Combine(dir, "1-pack-opens-with-icon.png"));
+    var model = review.Entries.FirstOrDefault(e => e.Entry.Kind == AssetLibrarian.Core.Model.AssetKind.Model);
+    if (model != null)
+    {
+        review.Selected = model;
+        Pump(2500);
+        Save(pw, Path.Combine(dir, "2-model-whole.png"));
+        if (review.Viewer.PartChoices.Count > 2) { review.Viewer.Part = review.Viewer.PartChoices[2]; Pump(800); Save(pw, Path.Combine(dir, "3-one-part.png")); }
+        if (review.Viewer.TextureChoices.Count > 2) { review.Viewer.Texture = review.Viewer.TextureChoices[2]; Pump(1500); Save(pw, Path.Combine(dir, "4-other-texture.png")); }
+        review.Viewer.ShowTextures = false; Pump(800); Save(pw, Path.Combine(dir, "5-plain.png"));
+        Console.WriteLine("parts: " + string.Join(", ", review.Viewer.PartChoices) + " | textures: " + string.Join(", ", review.Viewer.TextureChoices));
+    }
+    review.SkipPackCommand.Execute(null);
+    Pump(2500);
+    Console.WriteLine($"after next pack: selected={review.Selected?.Entry.Name ?? "none"} model={review.IsModelPreview} viewer={review.Viewer.IsActive} image={review.PreviewImage != null}");
+    Save(pw, Path.Combine(dir, "6-next-pack.png"));
+    return 0;
+}
+
+// "askscan <library> <outDir>": an unscanned library and the import button: the "scan first" pop-up.
+if (args[0] == "askscan")
+{
+    var svm = new MainViewModel();
+    var sw = new MainWindow { DataContext = svm, Width = 1500, Height = 900 };
+    sw.Show();
+    svm.OpenLibrary(args[1]);
+    sw.Navigate("import");
+    Pump(500);
+    _ = svm.ReadyForImport();
+    Pump(4000);
+    Save(sw, Path.Combine(args[2], "scan-first-popup.png"));
+    // The pop-up's buttons (headless capture can miss them while the dialog animates in, so list them too).
+    foreach (var l in Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(sw)?.Children ?? new Avalonia.Controls.Controls())
+        foreach (var btn in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(l).OfType<Avalonia.Controls.Button>().Where(x => x.IsEffectivelyVisible))
+            Console.WriteLine($"dialog button: {(btn.Content as Avalonia.Controls.TextBlock)?.Text ?? btn.Content}");
+    return 0;
+}
+
 var lib = args[0];
 var outDir = args[1];
 var search = args.Length > 2 ? args[2] : "";

@@ -1,0 +1,25 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:svc="using:AssetLibrarian.App.Services"
+             x:Class="AssetLibrarian.App.Views.Pages.ModelPreviewView"
+             x:Name="Root">
+  <!-- The 3D preview used on every screen (DataContext: ModelViewer), so they all look and work the same. -->
+  <StackPanel Spacing="6">
+    <Border Classes="well" MinHeight="120">
+      <Image Source="{Binding Image}" Stretch="Uniform" MaxHeight="{Binding #Root.ImageHeight}" svc:PreviewInput.Enabled="True" />
+    </Border>
+    <TextBlock Text="Drag to turn · right-drag to move · scroll to zoom · double-click to reset" FontSize="11" Classes="dim" TextWrapping="Wrap" />
+    <Grid ColumnDefinitions="Auto,8,*" RowDefinitions="Auto,Auto,Auto" RowSpacing="6">
+      <TextBlock Grid.Row="0" Grid.Column="0" Text="Show textures" VerticalAlignment="Center" />
+      <ToggleSwitch Grid.Row="0" Grid.Column="2" IsChecked="{Binding ShowTextures}" IsEnabled="{Binding HasTextures}" OnContent="On" OffContent="Off (plain grey)"
+                    ToolTip.Tip="Show the model with its textures, or plain grey to see its shape" />
+      <TextBlock Grid.Row="1" Grid.Column="0" Text="Texture" VerticalAlignment="Center" IsVisible="{Binding HasTextureChoices}" />
+      <ComboBox Grid.Row="1" Grid.Column="2" ItemsSource="{Binding TextureChoices}" SelectedItem="{Binding Texture}" HorizontalAlignment="Stretch"
+                IsVisible="{Binding HasTextureChoices}" IsEnabled="{Binding ShowTextures}"
+                ToolTip.Tip="Try the model with another colour texture (preview only). Turn Show textures off for plain grey." />
+      <TextBlock Grid.Row="2" Grid.Column="0" Text="Part" VerticalAlignment="Center" IsVisible="{Binding HasParts}" />
+      <ComboBox Grid.Row="2" Grid.Column="2" ItemsSource="{Binding PartChoices}" SelectedItem="{Binding Part}" HorizontalAlignment="Stretch"
+                IsVisible="{Binding HasParts}" ToolTip.Tip="{Binding PartsText, StringFormat='{}{0}: show one of them on its own, or the whole model'}" />
+    </Grid>
+  </StackPanel>
+</UserControl>

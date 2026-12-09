@@ -46,7 +46,7 @@ public partial class PackageSection : ObservableObject
 /// click (models with their textures, images, sounds, text). Only reads the package; files are pulled out to the app's
 /// scratch folder for previews.
 /// </summary>
-public partial class PackageContentsViewModel : ObservableObject, IModelPreviewTarget
+public partial class PackageContentsViewModel : ObservableObject
 {
     private readonly Func<Task<string?>> _packageFile;
     private readonly string _temp;
@@ -54,15 +54,19 @@ public partial class PackageContentsViewModel : ObservableObject, IModelPreviewT
     private bool _isArchive;
     private string Noun => _isArchive ? "archive" : "package";
     private List<PackageItem> _items = new();
-    private PreviewModel? _model;
-    private readonly ModelCamera _camera = new();
     private CancellationTokenSource? _previewCts;
+    private readonly AudioPlayer _audio = new();
+    private string? _soundFile;
+
+    /// <summary>The 3D preview, the same one the Library and Import review use.</summary>
+    public ModelViewer Viewer { get; } = new();
 
     /// <param name="packageFile">Gives the .unitypackage or archive on disk (it may first need pulling out of a zip).</param>
     public PackageContentsViewModel(Func<Task<string?>> packageFile, string tempDir)
     {
         _packageFile = packageFile;
         _temp = tempDir;
+        _audio.Stopped += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => IsPlaying = false);
     }
 
     public ObservableCollection<PackageSection> Sections { get; } = new();
@@ -73,6 +77,23 @@ public partial class PackageContentsViewModel : ObservableObject, IModelPreviewT
     [ObservableProperty] private string? _previewInfo;
     [ObservableProperty] private bool _isModelPreview;
     [ObservableProperty] private bool _hasPreview;
+    [ObservableProperty] private bool _isAudioPreview;
+    [ObservableProperty] private bool _isPlaying;
+    public string PlayText => IsPlaying ? "■ Stop" : "▶ Play";
+    partial void OnIsPlayingChanged(bool value) => OnPropertyChanged(nameof(PlayText));
+
+    /// <summary>Stops a sound that's playing (called when this listing is closed or replaced).</summary>
+    public void StopSound() { _audio.Stop(); IsPlaying = false; }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void PlaySound()
+    {
+        if (IsPlaying) { StopSound(); return; }
+        if (_soundFile == null) return;
+        if (!_audio.IsSupported) { PreviewInfo += "\nSound playback works on Windows."; return; }
+        try { _audio.Play(_soundFile); IsPlaying = true; }
+        catch (Exception e) { PreviewInfo += "\nCan't play this file: " + e.Message; }
+    }
 
     partial void OnSearchChanged(string value) { foreach (var s in Sections) s.Filter(value.Trim()); }
 
@@ -135,7 +156,7 @@ public partial class PackageContentsViewModel : ObservableObject, IModelPreviewT
     private void ClosePreview()
     {
         _previewCts?.Cancel();
-        HasPreview = false; PreviewImage = null; PreviewText = null; IsModelPreview = false; _model = null;
+        HasPreview = false; ResetPreview();
         _picking = true;
         foreach (var s in Sections) s.Selected = null;
         _picking = false;
@@ -151,11 +172,17 @@ public partial class PackageContentsViewModel : ObservableObject, IModelPreviewT
         _ = ShowPreview(item);
     }
 
+    private void ResetPreview()
+    {
+        StopSound(); _soundFile = null; IsAudioPreview = false;
+        PreviewImage = null; PreviewText = null; IsModelPreview = false; Viewer.Clear();
+    }
+
     private async Task ShowPreview(PackageItem item)
     {
         _previewCts?.Cancel();
         var cts = _previewCts = new CancellationTokenSource();
-        PreviewImage = null; PreviewText = null; IsModelPreview = false; _model = null;
+        ResetPreview();
         HasPreview = true;
         PreviewInfo = $"{item.Path}\n{item.Kind}, {item.SizeText}";
         if (_pkg == null) return;
@@ -174,12 +201,11 @@ public partial class PackageContentsViewModel : ObservableObject, IModelPreviewT
             else if (Classifier.IsPreviewableModel(ext))
             {
                 PreviewText = "Loading the model and its texture...";
-                var m = await Task.Run(() => LoadModel(item, cts.Token));
+                var (m, options) = await Task.Run(() => LoadModel(item, cts.Token));
                 if (cts.IsCancellationRequested) return;
                 PreviewText = null;
-                _model = m; _camera.Reset(); IsModelPreview = true;
-                PreviewInfo += $"\n{m.Triangles:N0} triangles, {m.Meshes.Count} parts" + (m.Bones > 0 ? ", rigged" : "") + (m.Animations > 0 ? $", {m.Animations} animation(s)" : "");
-                RenderModel();
+                Viewer.Show(m, options); IsModelPreview = true;
+                PreviewInfo += $"\n{m.Triangles:N0} triangles, {m.Meshes.Count} meshes" + (m.Bones > 0 ? ", rigged" : "") + (m.Animations > 0 ? $", {m.Animations} animation(s)" : "");
             }
             else if (item.Kind == AssetKind.Audio)
             {
@@ -187,8 +213,9 @@ public partial class PackageContentsViewModel : ObservableObject, IModelPreviewT
                 if (!files.TryGetValue(item.Id, out var f) || cts.IsCancellationRequested) return;
                 var (peaks, facts) = await Task.Run(() => AudioPlayer.Describe(f, 600));
                 if (cts.IsCancellationRequested) return;
+                _soundFile = f; IsAudioPreview = true;
                 if (peaks != null) PreviewImage = BitmapHelper.ToBitmap(Waveform.Render(peaks, 600, 160));
-                PreviewInfo += "\n" + (facts ?? "The app can't read this kind of sound file.");
+                PreviewInfo += "\n" + (facts ?? "The app can't read this kind of sound file, so there's no waveform. Play may still work.");
             }
             else if (Classifier.IsText(ext) || ext is ".mat" or ".prefab" or ".unity" or ".asset" or ".controller" or ".anim")
             {
@@ -214,14 +241,20 @@ public partial class PackageContentsViewModel : ObservableObject, IModelPreviewT
         catch (Exception e) { if (!cts.IsCancellationRequested) PreviewText = "Preview failed: " + e.Message; }
     }
 
-    /// <summary>The model plus the colour texture its material names (or the best guess from the package), in one pass.</summary>
-    private PreviewModel LoadModel(PackageItem item, CancellationToken ct)
+    /// <summary>
+    /// The model plus the colour texture its material names (or the best guess from the package), in one pass, and the
+    /// package's other colour textures to swap to (the model's own folder first, up to 40).
+    /// </summary>
+    private (PreviewModel Model, List<TextureOption> Options) LoadModel(PackageItem item, CancellationToken ct)
     {
-        var ext = System.IO.Path.GetExtension(item.Path);
         var model = Extract(new[] { item }, ct);
         if (!model.TryGetValue(item.Id, out var file)) throw new FileNotFoundException($"The model's data isn't in the {Noun}.");
         var m = ModelPreview.Load(file);
         var textures = _items.Where(i => i.Kind == AssetKind.Texture && Classifier.IsPreviewableImage(System.IO.Path.GetExtension(i.Path))).ToList();
+        var options = textures.Where(t => TextureGuess.LooksLikeColour(t.Name) && !AssetLibrarian.Core.Import.PackIcon.IsPicture(t.Name))
+            .OrderBy(t => t.Folder == item.Folder ? 0 : 1).ThenBy(t => t.Path, StringComparer.OrdinalIgnoreCase).Take(40)
+            .Select(t => new TextureOption(t.Path, () => Extract(new[] { t }, CancellationToken.None).TryGetValue(t.Id, out var tf) ? BitmapHelper.LoadPixels(tf) : null))
+            .ToList();
         var guess = TextureGuess.Pick(item.Path, textures.Select(t => t.Path));
         var want = new Dictionary<string, PackageItem>(StringComparer.OrdinalIgnoreCase);
         var perMesh = new List<PackageItem?>();
@@ -234,7 +267,7 @@ public partial class PackageContentsViewModel : ObservableObject, IModelPreviewT
             perMesh.Add(pick);
             if (pick != null) want[pick.Id] = pick;
         }
-        if (want.Count == 0) return m;
+        if (want.Count == 0) return (m, options);
         var files = Extract(want.Values, ct);
         var cache = new Dictionary<string, Pixels?>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < m.Meshes.Count; i++)
@@ -243,18 +276,6 @@ public partial class PackageContentsViewModel : ObservableObject, IModelPreviewT
             if (!cache.TryGetValue(t.Id, out var px)) { try { px = BitmapHelper.LoadPixels(f); } catch (Exception) { px = null; } cache[t.Id] = px; }
             m.Meshes[i].Texture = px;
         }
-        return m;
+        return (m, options);
     }
-
-    private void RenderModel()
-    {
-        if (_model == null) return;
-        PreviewImage = BitmapHelper.ToBitmap(ModelPreview.Render(_model, 360, 300, _camera.Yaw, _camera.Pitch, _camera.Zoom, 0xFF22262C, _camera.PanX, _camera.PanY));
-    }
-
-    bool IModelPreviewTarget.CanInteract => IsModelPreview && _model != null;
-    public void RotateModel(double dx, double dy) { _camera.Rotate(dx, dy); RenderModel(); }
-    public void PanModel(double dx, double dy) { _camera.Pan(dx, dy); RenderModel(); }
-    public void ZoomModel(double delta) { _camera.ZoomBy(delta); RenderModel(); }
-    public void ResetView() { _camera.Reset(); RenderModel(); }
 }

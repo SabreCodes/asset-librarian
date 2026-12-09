@@ -100,7 +100,7 @@ public sealed record SuggestionChip(string Text, string Tip, System.Windows.Inpu
 /// The import review: one pack at a time, with counts, place, tags, licence and previews.
 /// Nothing changes on disk until "Import this pack".
 /// </summary>
-public partial class ImportReviewViewModel : DialogBase, IModelPreviewTarget
+public partial class ImportReviewViewModel : DialogBase
 {
     private readonly MainViewModel _main;
     private readonly List<(string Label, Func<PackReview> Load)> _queue;
@@ -240,8 +240,8 @@ public partial class ImportReviewViewModel : DialogBase, IModelPreviewTarget
 
     private void Next()
     {
-        StopSound(); IsAudioPreview = false;
-        PreviewImage = null; PreviewText = null; Entries.Clear();
+        ClosePreview();
+        Entries.Clear();
         while (++_index < _queue.Count)
         {
             try { Review = _queue[_index].Load(); break; }
@@ -292,6 +292,7 @@ public partial class ImportReviewViewModel : DialogBase, IModelPreviewTarget
             KeepArchiveHeading = "Original files";
             KeepArchiveText = $"Keep the {inLib} original file(s) where they are too. Unticked, they move to _ToDelete once copied into the pack (Put back restores them).";
             Refresh();
+            ShowPackIcon();
             return;
         }
         ShowKeepArchive = true; KeepArchiveHeading = "Original archive";
@@ -301,6 +302,7 @@ public partial class ImportReviewViewModel : DialogBase, IModelPreviewTarget
             ? $"Keep the original {what} in _Archives (uses {CatalogueExporter.Bytes(r.SourceBytes)}). Unticked, it moves to _ToDelete, where you can still get it back."
             : $"Keep a copy of the original {what} in _Archives (needs {CatalogueExporter.Bytes(r.SourceBytes)} more). Unticked, the original stays where it is.";
         Refresh();
+        ShowPackIcon();
     }
 
     /// <summary>Copies the screen's choices into the review and works out what's still missing.</summary>
@@ -410,6 +412,39 @@ public partial class ImportReviewViewModel : DialogBase, IModelPreviewTarget
         Refresh();
     }
 
+    /// <summary>
+    /// Closes whatever the preview shows (model, picture, sound, a package's listing) and clears the file pick, so the
+    /// next pack starts clean.
+    /// </summary>
+    private void ClosePreview()
+    {
+        _previewVersion++;
+        foreach (var s in Sections) s.ClearSelection();
+        _selected = null; OnPropertyChanged(nameof(Selected));
+        ResetPreview();
+        BuildVariantPicks(null);
+    }
+
+    private void ResetPreview()
+    {
+        PreviewImage = null; PreviewText = null; IsModelPreview = false; Viewer.Clear();
+        PackageContents?.StopSound(); PackageContents = null;
+        StopSound(); IsAudioPreview = false; _soundFile = null; SoundFacts = null;
+    }
+
+    private int _previewVersion;
+
+    /// <summary>Opens the pack's icon or preview picture, if it has one, when the pack opens.</summary>
+    private void ShowPackIcon()
+    {
+        var icon = PackIcon.Find(Entries.Select(e => e.Entry));
+        var item = icon == null ? null : Entries.FirstOrDefault(e => e.Entry == icon);
+        var section = item == null ? null : Sections.FirstOrDefault(s => s.Items.Contains(item));
+        if (item == null || section == null) return;
+        section.IsExpanded = true;
+        section.Selected = item; // shows it, like a click
+    }
+
     partial void OnSelectedChanged(ReviewEntryItem? value)
     {
         _ = ShowPreview(value);
@@ -477,8 +512,8 @@ public partial class ImportReviewViewModel : DialogBase, IModelPreviewTarget
 
     private async Task ShowPreview(ReviewEntryItem? item)
     {
-        PreviewImage = null; PreviewText = null; IsModelPreview = false; _model = null; HasTextureChoices = false; PackageContents = null;
-        StopSound(); IsAudioPreview = false; _soundFile = null; SoundFacts = null;
+        ResetPreview();
+        int version = ++_previewVersion;
         if (item == null || Review is not { } r) return;
         var e = item.Entry;
         var ext = Path.GetExtension(e.Name);
@@ -501,11 +536,13 @@ public partial class ImportReviewViewModel : DialogBase, IModelPreviewTarget
             if (Classifier.IsPreviewableImage(ext))
             {
                 var f = await Task.Run(() => PackImporter.ExtractForPreview(r.SourcePath, e.Path, temp));
-                PreviewImage = await Task.Run(() => BitmapHelper.Load(f));
+                var bmp = await Task.Run(() => BitmapHelper.Load(f));
+                if (version != _previewVersion) return;
+                PreviewImage = bmp;
             }
             else if (Classifier.IsPreviewableModel(ext) || ext.Equals(".blend", StringComparison.OrdinalIgnoreCase))
             {
-                PreviewModel m; List<(string Name, string Path)> options;
+                PreviewModel m; List<TextureOption> options;
                 if (ext.Equals(".blend", StringComparison.OrdinalIgnoreCase))
                 {
                     // Blender exports the whole file as one FBX in the app's scratch folder; the .blend is only read.
@@ -522,23 +559,16 @@ public partial class ImportReviewViewModel : DialogBase, IModelPreviewTarget
                     options = new();
                 }
                 else (m, options) = await Task.Run(() => LoadModel(r, e, temp, _cat, _paths));
-                if (Selected != item) return;
+                if (Selected != item || version != _previewVersion) return;
                 PreviewText = null;
-                _model = m; _autoTextures = m.Meshes.Select(x => x.Texture).ToList(); _meshTextures = _autoTextures;
-                _camera.Reset();
-                _textureOptions = options;
-                TextureChoices.Clear();
-                if (options.Count > 1) { TextureChoices.Add(AutoTexture); foreach (var o in options) TextureChoices.Add(o.Name); }
-                HasTextureChoices = TextureChoices.Count > 0;
-                _previewTexture = HasTextureChoices ? AutoTexture : null; OnPropertyChanged(nameof(PreviewTexture));
+                Viewer.Show(m, options);
                 IsModelPreview = true;
-                ApplyTextures();
             }
             else if (e.Kind == AssetKind.Audio)
             {
                 var f = await Task.Run(() => PackImporter.ExtractForPreview(r.SourcePath, e.Path, temp));
                 var (peaks, facts) = await Task.Run(() => AudioPlayer.Describe(f, 600));
-                if (Selected != item) return;
+                if (Selected != item || version != _previewVersion) return;
                 _soundFile = f;
                 IsAudioPreview = true;
                 if (peaks != null) PreviewImage = BitmapHelper.ToBitmap(Waveform.Render(peaks, 600, 160));
@@ -548,6 +578,7 @@ public partial class ImportReviewViewModel : DialogBase, IModelPreviewTarget
             {
                 var bytes = await Task.Run(() => PackImporter.ReadEntry(r.SourcePath, e.Path));
                 var text = System.Text.Encoding.UTF8.GetString(bytes, 0, Math.Min(bytes.Length, 20000));
+                if (version != _previewVersion) return;
                 PreviewText = text;
             }
             else PreviewText = $"{e.Kind}, {item.SizeText}. No preview for this kind of file.";
@@ -558,59 +589,12 @@ public partial class ImportReviewViewModel : DialogBase, IModelPreviewTarget
     /// <summary>Set while a .unitypackage or archive is selected: its contents and previews.</summary>
     [ObservableProperty] private PackageContentsViewModel? _packageContents;
 
-    /// <summary>Textured or plain grey: plain shows the shape clearly, textured shows what you'd get.</summary>
-    [ObservableProperty] private bool _showTextures = true;
+    /// <summary>The 3D preview, the same one the Library and package listings use.</summary>
+    public ModelViewer Viewer { get; } = new();
     [ObservableProperty] private bool _isModelPreview;
-    public ObservableCollection<string> TextureChoices { get; } = new();
-    [ObservableProperty] private string? _previewTexture;
-    [ObservableProperty] private bool _hasTextureChoices;
-    private const string AutoTexture = "As the model sets it";
-    private PreviewModel? _model;
-    private List<AssetLibrarian.Core.Preview.Pixels?>? _autoTextures, _meshTextures;
-    private List<(string Name, string Path)> _textureOptions = new();
-    private readonly ModelCamera _camera = new();
-
-    partial void OnShowTexturesChanged(bool value) => ApplyTextures();
-
-    partial void OnPreviewTextureChanged(string? value)
-    {
-        if (_model == null || value == null || Review is not { } r) return;
-        if (value == AutoTexture) { _meshTextures = _autoTextures; ApplyTextures(); return; }
-        var path = _textureOptions.FirstOrDefault(o => o.Name == value).Path;
-        if (path == null) return;
-        var model = _model;
-        var temp = Path.Combine(_paths.TempDir, "import-preview");
-        _ = Task.Run(() => BitmapHelper.LoadPixels(PackImporter.ExtractForPreview(r.SourcePath, path, temp))).ContinueWith(t =>
-            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                if (_model != model || t.IsFaulted) return;
-                _meshTextures = model.Meshes.Select(_ => (AssetLibrarian.Core.Preview.Pixels?)t.Result).ToList();
-                ApplyTextures();
-            }));
-    }
-
-    private void ApplyTextures()
-    {
-        if (_model == null) return;
-        for (int i = 0; i < _model.Meshes.Count; i++)
-            _model.Meshes[i].Texture = ShowTextures && _meshTextures != null && i < _meshTextures.Count ? _meshTextures[i] : null;
-        RenderModel();
-    }
-
-    private void RenderModel()
-    {
-        if (_model == null) return;
-        PreviewImage = BitmapHelper.ToBitmap(ModelPreview.Render(_model, 420, 420, _camera.Yaw, _camera.Pitch, _camera.Zoom, 0xFF22262C, _camera.PanX, _camera.PanY));
-    }
-
-    bool IModelPreviewTarget.CanInteract => IsModelPreview && _model != null;
-    public void RotateModel(double dx, double dy) { _camera.Rotate(dx, dy); RenderModel(); }
-    public void PanModel(double dx, double dy) { _camera.Pan(dx, dy); RenderModel(); }
-    public void ZoomModel(double delta) { _camera.ZoomBy(delta); RenderModel(); }
-    public void ResetView() { _camera.Reset(); RenderModel(); }
 
     /// <summary>Loads the model with the textures its material names (or the best guess), and lists the pack's colour textures to swap to.</summary>
-    private static (PreviewModel Model, List<(string Name, string Path)> Options) LoadModel(PackReview r, ReviewEntry e, string temp, Catalogue cat, LibraryPaths paths)
+    private static (PreviewModel Model, List<TextureOption> Options) LoadModel(PackReview r, ReviewEntry e, string temp, Catalogue cat, LibraryPaths paths)
     {
         var f = PackImporter.ExtractForPreview(r.SourcePath, e.Path, temp);
         var folder = Path.GetDirectoryName(e.Path.Replace('\\', '/'))?.Replace('\\', '/') ?? "";
@@ -625,9 +609,12 @@ public partial class ImportReviewViewModel : DialogBase, IModelPreviewTarget
         var cache = new Dictionary<string, AssetLibrarian.Core.Preview.Pixels?>(StringComparer.OrdinalIgnoreCase);
         AssetLibrarian.Core.Preview.Pixels? Load(string path)
         {
-            if (cache.TryGetValue(path, out var px)) return px;
-            try { px = BitmapHelper.LoadPixels(PackImporter.ExtractForPreview(r.SourcePath, path, temp)); } catch (Exception) { px = null; }
-            return cache[path] = px;
+            lock (cache) // also called later, off the UI thread, when another texture is picked
+            {
+                if (cache.TryGetValue(path, out var px)) return px;
+                try { px = BitmapHelper.LoadPixels(PackImporter.ExtractForPreview(r.SourcePath, path, temp)); } catch (Exception) { px = null; }
+                return cache[path] = px;
+            }
         }
         // A Synty MaterialList in the pack says for sure which colour texture the model uses. If that texture isn't in
         // this pack (e.g. it's in POLYGON Generic), look for it in the library.
@@ -663,10 +650,10 @@ public partial class ImportReviewViewModel : DialogBase, IModelPreviewTarget
             if (pick != null) mesh.Texture = Load(pick);
         }
         // Colour textures to swap between: the model's own folder first, then the rest of the pack (up to 40).
-        var options = textures.Where(t => TextureGuess.LooksLikeColour(t.Name))
+        var options = textures.Where(t => TextureGuess.LooksLikeColour(t.Name) && !PackIcon.IsPicture(t.Name))
             .OrderBy(t => (Path.GetDirectoryName(t.Path.Replace('\\', '/'))?.Replace('\\', '/') ?? "") == folder ? 0 : 1)
             .ThenBy(t => t.Inner, StringComparer.OrdinalIgnoreCase).Take(40)
-            .Select(t => (t.Inner, t.Path)).ToList();
+            .Select(t => new TextureOption(t.Inner, () => Load(t.Path))).ToList();
         return (m, options);
     }
 
