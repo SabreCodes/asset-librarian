@@ -18,6 +18,7 @@ public interface IUiHost
     Task<string?> PickUndo(List<string> batches);
     Task ShowOrganise(OrganiseViewModel vm);
     Task ShowDuplicates(DuplicatesViewModel vm);
+    Task ShowSmartTags(SmartTagsViewModel vm);
     Task ShowDeleteReview(DeleteReviewViewModel vm);
     Task ShowSettings(SettingsViewModel vm);
     Task ShowSetup(SetupViewModel vm);
@@ -195,6 +196,9 @@ public partial class SettingsViewModel : DialogBase
         _tokenState = s.GetToken() != null ? "A token is saved (encrypted for your Windows account)." : "No token saved yet.";
         _themeChoice = Services.ThemeService.ThemeLabel(s.Theme);
         _accentChoice = AccentChoices.Contains(s.Accent) ? s.Accent : "Windows";
+        _aiProviderChoice = s.AiProvider == AiProviders.Anthropic ? AiAnthropic : s.AiProvider == AiProviders.OpenAiCompatible ? AiOpenAi : AiNone;
+        _aiEndpoint = s.AiEndpoint; _aiModel = s.AiModel;
+        _aiKeyState = AppSettings.Unprotect(s.AiKeyProtected) != null ? "A key is saved (encrypted for your Windows account)." : "No key saved.";
         ShortcutsAvailable = Services.ShortcutService.Available;
         _desktopShortcut = Services.ShortcutService.Has(Velopack.Windows.ShortcutLocation.Desktop);
         _startMenuShortcut = Services.ShortcutService.Has(Velopack.Windows.ShortcutLocation.StartMenuRoot);
@@ -300,8 +304,46 @@ public partial class SettingsViewModel : DialogBase
         s.AutoSyncAfterScan = AutoSync; s.UnityExportBase = ExportBase.Trim().TrimEnd('/');
         s.BlenderPath = BlenderPath.Trim().Trim('"') is { Length: > 0 } bp ? bp : null;
         if (NewToken.Length > 0) s.SetToken(NewToken);
+        s.AiProvider = AiProviderId; s.AiEndpoint = AiEndpoint.Trim(); s.AiModel = AiModel.Trim();
+        if (NewAiKey.Trim().Length > 0) s.AiKeyProtected = AppSettings.Protect(NewAiKey);
         s.Save();
+        _main.RefreshSmartTagCard();
         Close();
+    }
+
+    // ---------- Smart Tagging's AI service (the user's own) ----------
+
+    private const string AiNone = "None (rules only)";
+    private const string AiOpenAi = "OpenAI-compatible";
+    private const string AiAnthropic = "Anthropic (Messages API)";
+    public List<string> AiProviderChoices { get; } = new() { AiNone, AiOpenAi, AiAnthropic };
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(AiOn), nameof(AiEndpointHint), nameof(AiEndpointWatermark))] private string _aiProviderChoice;
+    [ObservableProperty] private string _aiEndpoint;
+    [ObservableProperty] private string _aiModel;
+    [ObservableProperty] private string _newAiKey = "";
+    [ObservableProperty] private string _aiKeyState;
+    [ObservableProperty] private string _aiTestResult = "";
+    public bool AiOn => AiProviderChoice != AiNone;
+    public string AiEndpointHint => AiProviderChoice == AiAnthropic ? "Leave empty for Anthropic's standard address." : "Your service's base URL, usually ending in /v1.";
+    public string AiEndpointWatermark => AiProviderChoice == AiAnthropic ? AiProviders.AnthropicUrl : "e.g. http://localhost:11434/v1";
+    private string AiProviderId => AiProviderChoice == AiAnthropic ? AiProviders.Anthropic : AiProviderChoice == AiOpenAi ? AiProviders.OpenAiCompatible : "";
+
+    [RelayCommand]
+    private async Task TestAi()
+    {
+        var key = NewAiKey.Trim().Length > 0 ? NewAiKey.Trim() : AppSettings.Unprotect(_main.Settings.AiKeyProtected);
+        var cfg = new AiServiceSettings(AiProviderId, AiEndpoint.Trim(), AiModel.Trim(), key);
+        AiTestResult = "Checking...";
+        AiTestResult = await new SmartTagAi(cfg).TestAsync() ?? "It works. Click Save to keep these settings.";
+    }
+
+    [RelayCommand]
+    private void ForgetAiKey()
+    {
+        _main.Settings.AiKeyProtected = null;
+        _main.Settings.Save();
+        NewAiKey = "";
+        AiKeyState = "Key removed.";
     }
 
     [RelayCommand]

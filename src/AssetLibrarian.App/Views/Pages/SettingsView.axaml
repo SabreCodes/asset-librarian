@@ -74,6 +74,31 @@
         </ui:SettingsExpanderItem>
       </ui:SettingsExpander>
 
+      <TextBlock Text="Smart tagging AI service (optional)" Classes="h" Margin="0,16,0,4" />
+      <ui:SettingsExpander Header="Your AI service" IsExpanded="True" Description="Smart Tagging works without one. Connect your own if you want it to also ask an AI about names the rules can't work out. Only file names, folders and pack names are sent, never the files. Your service may charge per request: check its prices. Nothing is set up until you fill this in.">
+        <ui:SettingsExpander.IconSource><ui:FontIconSource Glyph="✨" FontFamily="{StaticResource Emoji}" /></ui:SettingsExpander.IconSource>
+        <ui:SettingsExpanderItem Content="Service type" Description="OpenAI-compatible covers most services, and ones on your own PC such as Ollama or LM Studio.">
+          <ui:SettingsExpanderItem.Footer><ComboBox ItemsSource="{Binding AiProviderChoices}" SelectedItem="{Binding AiProviderChoice}" MinWidth="280" /></ui:SettingsExpanderItem.Footer>
+        </ui:SettingsExpanderItem>
+        <ui:SettingsExpanderItem Content="Address" Description="{Binding AiEndpointHint}" IsVisible="{Binding AiOn}">
+          <ui:SettingsExpanderItem.Footer><TextBox Text="{Binding AiEndpoint}" MinWidth="280" Watermark="{Binding AiEndpointWatermark}" /></ui:SettingsExpanderItem.Footer>
+        </ui:SettingsExpanderItem>
+        <ui:SettingsExpanderItem Content="Model" Description="The model name exactly as your service lists it." IsVisible="{Binding AiOn}">
+          <ui:SettingsExpanderItem.Footer><TextBox Text="{Binding AiModel}" MinWidth="280" Watermark="model name" /></ui:SettingsExpanderItem.Footer>
+        </ui:SettingsExpanderItem>
+        <ui:SettingsExpanderItem Content="API key" Description="{Binding AiKeyState}" IsVisible="{Binding AiOn}">
+          <ui:SettingsExpanderItem.Footer><TextBox Text="{Binding NewAiKey}" PasswordChar="•" MinWidth="280" Watermark="paste your key (not needed on your own PC)" /></ui:SettingsExpanderItem.Footer>
+        </ui:SettingsExpanderItem>
+        <ui:SettingsExpanderItem Content="Check it works" Description="{Binding AiTestResult}" IsVisible="{Binding AiOn}">
+          <ui:SettingsExpanderItem.Footer>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="Test" Command="{Binding TestAiCommand}" ToolTip.Tip="Sends one tiny request (&quot;Reply with OK&quot;)" />
+              <Button Content="Forget saved key" Command="{Binding ForgetAiKeyCommand}" />
+            </StackPanel>
+          </ui:SettingsExpanderItem.Footer>
+        </ui:SettingsExpanderItem>
+      </ui:SettingsExpander>
+
       <TextBlock Text="Tools" Classes="h" Margin="0,16,0,4" />
       <ui:SettingsExpander Header="Unity export folder" Description="Loose files go here. Assets from .unitypackages always keep their own paths (e.g. Assets/Synty/...) so shared content is not duplicated.">
         <ui:SettingsExpander.IconSource><ui:FontIconSource Glyph="🎮" FontFamily="{StaticResource Emoji}" /></ui:SettingsExpander.IconSource>

@@ -134,6 +134,7 @@ public partial class MainWindow : AppWindow, IUiHost
     }
 
     public Task ShowDuplicates(DuplicatesViewModel vm) { Navigate("tools"); return ToolsPage.ShowResult(new DuplicatesView(), vm); }
+    public Task ShowSmartTags(SmartTagsViewModel vm) { Navigate("tools"); return ToolsPage.ShowResult(new SmartTagsView(), vm); }
     public Task ShowDeleteReview(DeleteReviewViewModel vm) { Navigate("deletes"); return DeletesPage.ShowResult(new DeleteReviewView(), vm); }
 
     public Task ShowSettings(SettingsViewModel vm)

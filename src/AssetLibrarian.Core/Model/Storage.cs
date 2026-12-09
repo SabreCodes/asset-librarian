@@ -148,28 +148,48 @@ public sealed class AppSettings
         File.WriteAllText(file, JsonSerializer.Serialize(this, Json.Pretty));
     }
 
-    public void SetToken(string? token)
+    public void SetToken(string? token) => GitHubTokenProtected = Protect(token);
+
+    public string? GetToken() => Unprotect(GitHubTokenProtected);
+
+    /// <summary>Encrypts a secret with Windows DPAPI (only this Windows user can read it back). Null/empty gives null.</summary>
+    public static string? Protect(string? secret)
     {
-        if (string.IsNullOrWhiteSpace(token)) { GitHubTokenProtected = null; return; }
-        var bytes = Encoding.UTF8.GetBytes(token.Trim());
-        GitHubTokenProtected = OperatingSystem.IsWindows()
+        if (string.IsNullOrWhiteSpace(secret)) return null;
+        var bytes = Encoding.UTF8.GetBytes(secret.Trim());
+        return OperatingSystem.IsWindows()
             ? "dpapi:" + Convert.ToBase64String(ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser))
             : "plain:" + Convert.ToBase64String(bytes); // dev/test on Linux only
     }
 
-    public string? GetToken()
+    public static string? Unprotect(string? stored)
     {
-        if (GitHubTokenProtected == null) return null;
+        if (stored == null) return null;
         try
         {
-            if (GitHubTokenProtected.StartsWith("dpapi:") && OperatingSystem.IsWindows())
-                return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(GitHubTokenProtected[6..]), null, DataProtectionScope.CurrentUser));
-            if (GitHubTokenProtected.StartsWith("plain:"))
-                return Encoding.UTF8.GetString(Convert.FromBase64String(GitHubTokenProtected[6..]));
+            if (stored.StartsWith("dpapi:") && OperatingSystem.IsWindows())
+                return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(stored[6..]), null, DataProtectionScope.CurrentUser));
+            if (stored.StartsWith("plain:"))
+                return Encoding.UTF8.GetString(Convert.FromBase64String(stored[6..]));
         }
         catch (CryptographicException) { }
+        catch (FormatException) { }
         return null;
     }
+
+    // ---------- Smart Tagging's optional AI service: the user's own, nothing is set up by default ----------
+
+    /// <summary>"" (off), <see cref="Organising.AiProviders.OpenAiCompatible"/> or <see cref="Organising.AiProviders.Anthropic"/>.</summary>
+    public string AiProvider { get; set; } = "";
+    /// <summary>The service's address, e.g. an OpenAI-compatible ".../v1" base URL. Empty uses the provider's standard one where it has one.</summary>
+    public string AiEndpoint { get; set; } = "";
+    public string AiModel { get; set; } = "";
+    /// <summary>The user's API key, encrypted like the GitHub token. Local services (Ollama, LM Studio) need none.</summary>
+    public string? AiKeyProtected { get; set; }
+
+    public Organising.AiServiceSettings? AiService() =>
+        string.IsNullOrWhiteSpace(AiProvider) || string.IsNullOrWhiteSpace(AiModel) ? null
+            : new Organising.AiServiceSettings(AiProvider, AiEndpoint.Trim(), AiModel.Trim(), Unprotect(AiKeyProtected));
 }
 
 public sealed class LibraryEntry

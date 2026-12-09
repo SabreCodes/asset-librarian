@@ -2,6 +2,7 @@
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AssetLibrarian.App.ViewModels;
 using AssetLibrarian.App.Views;
 
@@ -66,6 +67,46 @@ if (args[0] == "previews")
     Pump(2500);
     Console.WriteLine($"after next pack: selected={review.Selected?.Entry.Name ?? "none"} model={review.IsModelPreview} viewer={review.Viewer.IsActive} image={review.PreviewImage != null}");
     Save(pw, Path.Combine(dir, "6-next-pack.png"));
+    return 0;
+}
+
+// "smarttags <library> <outDir>": Tools > Smart tagging, its preview, then the Library's smart tag pop-up after applying,
+// and the AI service section in Settings.
+if (args[0] == "smarttags")
+{
+    var tvm = new MainViewModel();
+    var tw = new MainWindow { DataContext = tvm, Width = 1500, Height = 1000 };
+    tw.Show();
+    tvm.OpenLibrary(args[1]);
+    Pump(800);
+    tw.Navigate("tools");
+    Pump(800);
+    Save(tw, Path.Combine(args[2], "1-tools-card.png"));
+    _ = tvm.PreviewSmartTagsCommand.ExecuteAsync(null);
+    Pump(2500);
+    Save(tw, Path.Combine(args[2], "2-preview.png"));
+    var host = tw.GetVisualDescendants().OfType<AssetLibrarian.App.Views.Pages.SmartTagsView>().FirstOrDefault();
+    (host?.DataContext as SmartTagsViewModel)?.ApplyCommand.Execute(null);
+    Pump(800);
+    tw.Navigate("library");
+    Pump(800);
+    var tagged = tvm.Assets.FirstOrDefault(a => a.Record.SmartTags is { Count: > 1 });
+    tvm.Current = tagged;
+    Pump(1500);
+    var btn = tw.GetVisualDescendants().OfType<Avalonia.Controls.Button>().FirstOrDefault(b => b.Content is string c && c.StartsWith("✨"));
+    btn?.Flyout?.ShowAt(btn);
+    Pump(800);
+    Save(tw, Path.Combine(args[2], "3-library-popup.png"));
+    Console.WriteLine($"selected {tagged?.Name}: smart = {string.Join(", ", tagged?.Record.SmartTags ?? new())}; button found {btn != null}");
+    btn?.Flyout?.Hide();
+    _ = tw.ShowSettings(new SettingsViewModel(tvm) { AiProviderChoice = "OpenAI-compatible" });
+    Pump(1000);
+    var aiHead = tw.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>().FirstOrDefault(t => t.Text?.StartsWith("Smart tagging AI") == true);
+    var scroller = aiHead?.GetVisualAncestors().OfType<Avalonia.Controls.ScrollViewer>().FirstOrDefault();
+    if (aiHead != null && scroller?.Content is Avalonia.Visual content && aiHead.TranslatePoint(new Avalonia.Point(0, 0), content) is { } at)
+        scroller.Offset = new Avalonia.Vector(0, at.Y - 20);
+    Pump(800);
+    Save(tw, Path.Combine(args[2], "4-settings.png"));
     return 0;
 }
 

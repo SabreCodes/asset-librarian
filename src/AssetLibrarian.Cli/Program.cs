@@ -20,6 +20,7 @@ if (args.Length < 2)
         assetlib render <modelFile> <out.ppm>     render a model preview
         assetlib split-blend <file.blend> [blender.exe]  one FBX per model, into "<name> (split)"
         assetlib split-all <libraryRoot> [blender.exe]   split every .blend into _Inbox, park originals in _Blend Sources
+        assetlib smart-tag <libraryRoot> [--pack <key>] [--apply | --revert]  show (or add, or take off) smart tags
         """);
     return 1;
 }
@@ -43,6 +44,29 @@ if (cmd == "split-all")
     var r = await AssetLibrarian.Core.Blender.BlendBatch.RunAsync(exe, AssetLibrarian.Core.Blender.BlendBatch.Candidates(c), c, lp, new Progress<string>(Console.WriteLine));
     CatalogueStore.Save(lp, new Scanner(lp.Root).Scan(c));
     Console.WriteLine($"Split {r.Split} .blend(s) into {r.Models} FBX; {r.AlreadySplit} already split; {r.Errors.Count} error(s) {string.Join("; ", r.Errors)}");
+    return 0;
+}
+if (cmd == "smart-tag")
+{
+    var lp = new LibraryPaths(Path.GetFullPath(args[1]));
+    var c = CatalogueStore.Load(lp) ?? throw new InvalidOperationException("Scan the library first (assetlib scan).");
+    int pi = Array.IndexOf(args, "--pack");
+    var pack = pi > 0 && pi + 1 < args.Length ? args[pi + 1] : null;
+    if (args.Contains("--revert"))
+    {
+        Console.WriteLine($"Took smart tags off {SmartTagger.RevertAll(c, pack)} file(s).");
+        CatalogueStore.Save(lp, c);
+        return 0;
+    }
+    var plan = SmartTagger.Plan(c, pack, r => r.InnerPath == null && r.Size < 100_000 && File.Exists(lp.Full(r.Path)) ? File.ReadAllText(lp.Full(r.Path)) : null);
+    foreach (var g in plan.GroupBy(s => s.Tag).OrderByDescending(g => g.Count()))
+        Console.WriteLine($"{g.Key}: {g.Count()} file(s), from {string.Join(", ", g.Select(s => s.Why).Distinct().Take(3))}. e.g. {string.Join(", ", g.Take(3).Select(s => s.Asset.Name))}");
+    Console.WriteLine($"{plan.Count} tag(s) for {plan.Select(s => s.Asset).Distinct().Count()} file(s).");
+    if (args.Contains("--apply"))
+    {
+        Console.WriteLine($"Added smart tags to {SmartTagger.Apply(plan)} file(s).");
+        CatalogueStore.Save(lp, c);
+    }
     return 0;
 }
 if (cmd == "render")

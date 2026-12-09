@@ -46,7 +46,7 @@
         <ui:NavigationViewItem Content="Import" Tag="import">
           <ui:NavigationViewItem.IconSource><ui:FontIconSource Glyph="📥" FontFamily="{StaticResource Emoji}" /></ui:NavigationViewItem.IconSource>
         </ui:NavigationViewItem>
-        <ui:NavigationViewItem Content="Tools" Tag="tools" ToolTip.Tip="Synty downloads, store download scripts, splitting .blend and FBX files, tidy-up, duplicates and tag fixes">
+        <ui:NavigationViewItem Content="Tools" Tag="tools" ToolTip.Tip="Synty downloads, store download scripts, splitting .blend and FBX files, tidy-up, duplicates, smart tagging and tag fixes">
           <ui:NavigationViewItem.IconSource><ui:FontIconSource Glyph="🧰" FontFamily="{StaticResource Emoji}" /></ui:NavigationViewItem.IconSource>
         </ui:NavigationViewItem>
         <ui:NavigationViewItem Content="Delete list" Tag="deletes">
@@ -106,6 +106,24 @@
                   <TextBlock Text="👯 Duplicates" FontWeight="SemiBold" />
                   <TextBlock Classes="dim" TextWrapping="Wrap" Text="Finds identical files, packs that overlap, and shared content repeated across Unity packages. Changes nothing: from the results you can build a delete list to review." />
                   <Button Command="{Binding DuplicatesCommand}" HorizontalAlignment="Left"><TextBlock Text="Find duplicates" /></Button>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="✨ Smart tagging" FontWeight="SemiBold" />
+                  <TextBlock Classes="dim" TextWrapping="Wrap" Text="Tags your assets from their names, folders, pack names, readmes and the files around them (e.g. SM_Prop_Barrel_01 gets Prop/Container, a pack called Medieval Village gets Theme/Medieval). You see every tag before anything changes. It only adds tags: yours are never changed. Revert all takes the smart tags back off, and in the Library you can click ✨ next to an asset's tags to see and remove them." />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="Tag" VerticalAlignment="Center" />
+                    <ComboBox ItemsSource="{Binding SmartScopeChoices}" SelectedItem="{Binding SmartScope}" MinWidth="260" MaxWidth="520" />
+                  </StackPanel>
+                  <CheckBox IsChecked="{Binding SmartUseAi}" IsEnabled="{Binding SmartAiReady}" Content="Also ask my AI service" />
+                  <CheckBox IsChecked="{Binding SmartAiOnlyUntagged}" IsVisible="{Binding SmartUseAi}" Margin="24,0,0,0" Content="Only about files the rules couldn't place (fewer requests, lower cost)" />
+                  <TextBlock Classes="dim" TextWrapping="Wrap" FontSize="12" Text="{Binding SmartAiNote}" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Classes="accent" Command="{Binding PreviewSmartTagsCommand}"><TextBlock Text="Preview smart tags" /></Button>
+                    <Button Command="{Binding RevertSmartTagsCommand}" ToolTip.Tip="Takes every smart tag off (in the pack chosen above, or the whole library). Your own tags stay."><TextBlock Text="↶ Revert all smart tags" /></Button>
+                  </StackPanel>
+                  <TextBlock Text="{Binding SmartTagText}" TextWrapping="Wrap" FontSize="12" IsVisible="{Binding SmartTagText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
               </Border>
               <Border Classes="card">
