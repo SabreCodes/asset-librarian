@@ -103,7 +103,6 @@ public sealed record SuggestionChip(string Text, string Tip, System.Windows.Inpu
 public partial class ImportReviewViewModel : DialogBase
 {
     private readonly MainViewModel _main;
-    private readonly List<(string Label, Func<PackReview> Load)> _queue;
     private int _index = -1;
     private readonly LibraryPaths _paths;
     private readonly Catalogue _cat;
@@ -145,6 +144,7 @@ public partial class ImportReviewViewModel : DialogBase
     {
         if (Review == null) return;
         FormatChoice.KeepOnly(Review.Entries, ext);
+        Review.OnlyFormat = ext;
         foreach (var e in Entries) e.Sync();
         Refresh();
     }
@@ -206,7 +206,9 @@ public partial class ImportReviewViewModel : DialogBase
     public ImportReviewViewModel(MainViewModel main, List<(string Label, Func<PackReview> Load)> packs)
     {
         _main = main;
-        _queue = packs;
+        foreach (var (label, load) in packs) Slots.Add(new PackSlot(label, load));
+        HasSeveral = Slots.Count > 1;
+        WatchSlots();
         _paths = main.Paths!;
         _cat = main.Catalogue!;
         _audio.Stopped += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => IsPlaying = false);
@@ -238,19 +240,47 @@ public partial class ImportReviewViewModel : DialogBase
     public bool CanImport => Blocker == null && !_busy;
     private bool _busy;
 
+    /// <summary>Opens the next pack still waiting (after this one, then from the top), or finishes when none is left.</summary>
     private void Next()
+    {
+        int n = Slots.Count;
+        for (int step = 1; step <= n; step++)
+        {
+            int i = ((_index < 0 ? -1 : _index) + step) % n;
+            var slot = Slots[i];
+            if (slot.State != SlotState.Waiting) continue;
+            if (EnsureLoaded(slot)) { Show(i); return; }
+        }
+        Finish();
+    }
+
+    /// <summary>Reads a pack (once). A pack that can't be read is noted and left out.</summary>
+    private bool EnsureLoaded(PackSlot slot)
+    {
+        if (slot.Review != null) return true;
+        if (slot.State != SlotState.Waiting) return false;
+        try { slot.Review = slot.Load(); slot.Review.SuggestedTags ??= slot.Review.Tags.ToList(); return true; }
+        catch (Exception ex)
+        {
+            slot.State = SlotState.Failed;
+            slot.Note = $"Couldn't read it ({ex.Message})";
+            _done.Add($"⚠ {slot.Label}: couldn't read it ({ex.Message})");
+            return false;
+        }
+        finally { slot.RefreshStatus(); }
+    }
+
+    /// <summary>Shows a pack on the review screen, with the choices already made for it (here or copied from another pack).</summary>
+    private void Show(int index)
     {
         ClosePreview();
         Entries.Clear();
-        while (++_index < _queue.Count)
-        {
-            try { Review = _queue[_index].Load(); break; }
-            catch (Exception ex) { _done.Add($"⚠ {_queue[_index].Label}: couldn't read it ({ex.Message})"); }
-        }
-        if (_index >= _queue.Count) { Finish(); return; }
+        _index = index;
+        Review = Slots[index].Review;
         var r = Review!;
+        foreach (var s in Slots) s.IsCurrent = s == Slots[index];
         var label = r.IsLoose ? $"{r.Entries.Count} picked file(s)" + (r.ExistingPackId != null ? $", added to {r.Name}" : "") : Path.GetFileName(r.OriginalPath ?? r.SourcePath);
-        Header = $"Pack {_index + 1} of {_queue.Count}:  {label}  ({CatalogueExporter.Bytes(r.SourceBytes)})"
+        Header = $"Pack {_index + 1} of {Slots.Count}:  {label}  ({CatalogueExporter.Bytes(r.SourceBytes)})"
                  + (r.Groups.Count > 0 ? $"  ·  {r.Groups.Count} model(s) from the grouping screen" : "");
         _name = r.Name; _vendor = r.Vendor; _domain = r.Domain; _origin = r.Origin ?? "";
         _tagsText = string.Join(", ", r.Tags);
@@ -274,16 +304,19 @@ public partial class ImportReviewViewModel : DialogBase
             var x when x.StartsWith("Sonniss", StringComparison.OrdinalIgnoreCase) => "Sonniss GDC licence",
             _ => null,
         });
-        _buildNotes = ""; _buildConfirmed = false;
+        _buildNotes = r.LicenceNotes ?? ""; _buildConfirmed = r.CopiedLicence == null && r.LicenceConfirmed;
+        _copiedConfirmed = r.CopiedLicence != null && r.LicenceConfirmed;
+        OnPropertyChanged(nameof(CopiedConfirmed));
+        ShowCopiedLicence(r);
         OnPropertyChanged(nameof(BuildLabel)); OnPropertyChanged(nameof(BuildNotes)); OnPropertyChanged(nameof(BuildConfirmed));
 
         AskSource = r.HasSource && r.HasUnityPackage;
-        _keepSource = false; _discardSource = false;
+        _keepSource = r.Source == SourceChoice.KeepInSourceFolder; _discardSource = r.Source == SourceChoice.Discard;
         OnPropertyChanged(nameof(KeepSource)); OnPropertyChanged(nameof(DiscardSource));
         var src = r.Entries.Where(e => e.Role == EntryRole.Source).ToList();
         SourceText = $"This pack has a Unity package and {src.Count} source file(s) ({CatalogueExporter.Bytes(src.Sum(e => e.Size))}), e.g. FBX and textures for editing in Blender.";
 
-        _keepArchive = false; OnPropertyChanged(nameof(KeepArchive));
+        _keepArchive = r.KeepArchive; OnPropertyChanged(nameof(KeepArchive));
         LicencePickedText = r.LicenceFromFile != null ? $"Using {Path.GetFileName(r.LicenceFromFile)} ({r.Licence})" : "";
         if (r.IsLoose)
         {
@@ -318,7 +351,9 @@ public partial class ImportReviewViewModel : DialogBase
         r.KeepArchive = KeepArchive;
         r.Source = !AskSource ? SourceChoice.NotAsked : KeepSource ? SourceChoice.KeepInSourceFolder : DiscardSource ? SourceChoice.Discard : SourceChoice.NotAsked;
         bool fileTicked = r.LicenceEntry != null && r.Entries.Any(e => e.Path == r.LicenceEntry && e.Include);
-        if (!fileTicked && r.LicenceFromFile == null && BuildLabel != null)
+        if (!fileTicked && r.LicenceFromFile == null && r.CopiedLicence != null)
+            r.LicenceConfirmed = CopiedConfirmed;
+        else if (!fileTicked && r.LicenceFromFile == null && BuildLabel != null)
         {
             r.Licence = BuildLabel;
             r.LicenceConfirmed = BuildConfirmed;
@@ -327,6 +362,8 @@ public partial class ImportReviewViewModel : DialogBase
         else r.LicenceConfirmed = false;
         LicenceSummary = fileTicked ? $"✔ Licence: {r.Licence} (from {Path.GetFileName(r.LicenceEntry)}), saved once in _Licenses"
             : r.LicenceFromFile != null ? $"✔ Licence: {Path.GetFileName(r.LicenceFromFile)} from your PC, copied into _Licenses"
+            : r.CopiedLicence != null ? (r.LicenceConfirmed ? $"✔ Licence: {r.CopiedLicenceName} copied from {r.LicenceCopiedFrom}, saved once in _Licenses"
+                                                          : $"✖ Licence copied from {r.LicenceCopiedFrom}: tick to confirm it applies to this pack too")
             : r.LicenceConfirmed ? $"✔ Licence: {r.Licence}. A licence file will be written into _Licenses"
             : "✖ No licence yet";
         Destination = $"{r.Destination}" + (r.HasUnityPackage ? $"   ·   Unity packages go to {PackDetector.UnityPackagesFolder}/{OrganisePlanner.Safe(r.Vendor)}" : "");
@@ -339,6 +376,7 @@ public partial class ImportReviewViewModel : DialogBase
         Blocker = r.Blocker;
         foreach (var s in Sections) s.Recount();
         OnPropertyChanged(nameof(CanImport));
+        if (_index >= 0 && _index < Slots.Count) Slots[_index].RefreshStatus();
     }
 
     partial void OnNameChanged(string value) => Refresh();
@@ -353,7 +391,14 @@ public partial class ImportReviewViewModel : DialogBase
         if (text != TagsText) TagsText = text; else Refresh();
     }
     partial void OnTagsTextChanged(string value) => Refresh();
-    partial void OnBuildLabelChanged(string? value) => Refresh();
+    partial void OnBuildLabelChanged(string? value)
+    {
+        // Choosing a licence here replaces one copied from another pack.
+        if (Review is { CopiedLicence: not null } r && value != null) { r.CopiedLicence = null; r.CopiedLicenceName = null; ShowCopiedLicence(r); }
+        if (Review is { } r2 && value != r2.Licence) r2.LicenceCopiedFrom = null;
+        Refresh();
+    }
+    partial void OnCopiedConfirmedChanged(bool value) => Refresh();
     partial void OnBuildNotesChanged(string value) => Refresh();
     partial void OnBuildConfirmedChanged(bool value) => Refresh();
     partial void OnKeepArchiveChanged(bool value) => Refresh();
@@ -664,6 +709,7 @@ public partial class ImportReviewViewModel : DialogBase
     private void SkipPack()
     {
         _done.Add($"⏭ {Path.GetFileName(Review?.OriginalPath ?? Review?.SourcePath)}: skipped");
+        if (_index >= 0) { Slots[_index].State = SlotState.Skipped; Slots[_index].RefreshStatus(); }
         Next();
     }
 
@@ -671,15 +717,24 @@ public partial class ImportReviewViewModel : DialogBase
     private async Task ImportPack()
     {
         Refresh();
-        if (Review is not { } r || r.Blocker != null) return;
+        if (Review is not { } r || r.Blocker != null || _index < 0) return;
         _busy = true; OnPropertyChanged(nameof(CanImport));
+        var ok = await ImportOne(Slots[_index]);
+        _busy = false;
+        if (ok) Next();
+        else { ResultText = _main.Status; OnPropertyChanged(nameof(CanImport)); }
+    }
+
+    /// <summary>Imports one reviewed pack. Returns false (and notes why) if it failed; nothing else is touched.</summary>
+    private async Task<bool> ImportOne(PackSlot slot)
+    {
+        if (slot.Review is not { } r || r.Blocker != null) return false;
         ImportResult? res = null;
         await _main.RunBusy($"Importing {r.Name}", async ct =>
         {
             res = await Task.Run(() => PackImporter.Apply(r, _cat, _paths, DateTime.Now, null, ct), ct);
             await Task.Run(() => CatalogueStore.Save(_paths, _cat), ct);
         });
-        _busy = false;
         if (res != null)
         {
             // Remember which name was chosen over the readme's other names, so the next pack by the same person matches.
@@ -690,9 +745,14 @@ public partial class ImportReviewViewModel : DialogBase
                 try { _main.Settings.Save(); } catch (Exception) { }
             }
             _done.Add($"✔ {r.Name}: {res.Written} file(s) to {r.Destination}" + (res.Problems.Count > 0 ? $" ({res.Problems.Count} problem(s): {res.Problems[0]})" : ""));
-            Next();
+            slot.State = SlotState.Imported;
+            slot.Note = $"{res.Written} file(s) imported";
+            slot.RefreshStatus();
+            return true;
         }
-        else { ResultText = _main.Status; OnPropertyChanged(nameof(CanImport)); }
+        slot.Note = _main.Status;
+        slot.RefreshStatus();
+        return false;
     }
 
     [RelayCommand]

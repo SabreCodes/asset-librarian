@@ -2,7 +2,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:pages="using:AssetLibrarian.App.Views.Pages"
              x:Class="AssetLibrarian.App.Views.Pages.ImportReviewView">
-  <DockPanel Margin="20,16,20,12">
+  <Panel>
+  <DockPanel Margin="20,16,20,12" IsVisible="{Binding !IsBatchOpen}">
     <!-- Title -->
     <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,10">
       <TextBlock Text="Import review" Classes="title" />
@@ -15,6 +16,10 @@
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
           <Button Command="{Binding StopCommand}" Content="Stop" ToolTip.Tip="Close the review. Packs already imported stay imported." />
           <Button Command="{Binding SkipPackCommand}" Content="Skip this pack" ToolTip.Tip="Leave this archive as it is and go to the next one" />
+          <Button Command="{Binding OpenBatchCommand}" IsVisible="{Binding HasSeveral}"
+                  ToolTip.Tip="Copy this pack's author, licence, tags and other choices to other packs in this import, then import them all at once">
+            <TextBlock Text="📋 Use these settings for other packs…" />
+          </Button>
           <Button Command="{Binding ImportPackCommand}" IsEnabled="{Binding CanImport}" Classes="accent big"><TextBlock Text="✔ Import this pack" /></Button>
         </StackPanel>
         <StackPanel VerticalAlignment="Center" Spacing="2">
@@ -79,6 +84,16 @@
               <TextBlock Text="{Binding LicenceFoundText}" TextWrapping="Wrap" FontWeight="SemiBold" />
               <TextBlock Text="{Binding LicenceExcerpt}" TextWrapping="Wrap" FontSize="11" Classes="dim" MaxHeight="120" />
               <TextBlock Text="It's saved once in _Licenses and linked to this pack. Untick it in the file list to use a different one." FontSize="11" Classes="dim" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+          <Border Classes="card" IsVisible="{Binding CopiedLicenceText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <StackPanel Spacing="4">
+              <TextBlock Text="{Binding CopiedLicenceText}" TextWrapping="Wrap" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding CopiedLicenceExcerpt}" TextWrapping="Wrap" FontSize="11" Classes="dim" MaxHeight="120" />
+              <CheckBox IsChecked="{Binding CopiedConfirmed}">
+                <TextBlock Text="I confirm this licence applies to this pack too" TextWrapping="Wrap" />
+              </CheckBox>
+              <Button Content="Don't use it" Command="{Binding ClearCopiedLicenceCommand}" ToolTip.Tip="Remove the copied licence from this pack and choose another below" />
             </StackPanel>
           </Border>
           <Border Classes="card">
@@ -224,4 +239,102 @@
       </DockPanel>
     </Grid>
   </DockPanel>
+  <!-- Batch: copy this pack's settings to other packs, confirm licences, import them all -->
+  <DockPanel Margin="20,16,20,12" IsVisible="{Binding IsBatchOpen}">
+    <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,10">
+      <TextBlock Text="Use these settings for other packs" Classes="title" />
+      <TextBlock Text="{Binding BatchSourceText}" Classes="dim" TextWrapping="Wrap" />
+    </StackPanel>
+
+    <Border DockPanel.Dock="Bottom" Classes="card" Margin="0,10,0,0">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Command="{Binding CloseBatchCommand}" Content="Back to the pack" ToolTip.Tip="Back to the review screen. Nothing is imported." />
+          <Button Command="{Binding ApplyToPickedCommand}" ToolTip.Tip="Copy the ticked settings to the ticked packs. Nothing on disk changes yet.">
+            <TextBlock Text="📋 Copy settings to ticked packs" />
+          </Button>
+          <Button Command="{Binding ConfirmPickedLicencesCommand}" ToolTip.Tip="Tick the copied licence of every ticked pack. Packs in red are left for you to tick one by one.">
+            <TextBlock Text="✔ Confirm licence for ticked packs" />
+          </Button>
+          <Button Command="{Binding ImportAllCommand}" IsEnabled="{Binding CanImportAll}" Classes="accent big"
+                  ToolTip.Tip="Import every ready pack, one after another. If one fails, the rest carry on.">
+            <TextBlock Text="{Binding ImportAllText}" />
+          </Button>
+        </StackPanel>
+        <TextBlock Text="{Binding BatchMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </DockPanel>
+    </Border>
+
+    <Grid ColumnDefinitions="260,16,*">
+      <StackPanel Grid.Column="0" Spacing="6">
+        <TextBlock Text="Settings to copy" Classes="h" />
+        <TextBlock Text="The pack name and which files are ticked are never copied." Classes="dim" FontSize="12" TextWrapping="Wrap" />
+        <ItemsControl ItemsSource="{Binding SettingChoices}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <CheckBox IsChecked="{Binding Ticked}" ToolTip.Tip="{Binding Tip}">
+                <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+              </CheckBox>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Border Classes="card" Margin="0,8,0,0">
+          <TextBlock TextWrapping="Wrap" FontSize="12"
+                     Text="A copied licence is never confirmed for you: check each one, then tick it or use &quot;Confirm licence for ticked packs&quot;. Packs with their own licence file keep it." />
+        </Border>
+      </StackPanel>
+
+      <DockPanel Grid.Column="2">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="4">
+            <Button Content="Tick all" Command="{Binding PickAllCommand}" />
+            <Button Content="Tick none" Command="{Binding PickNoneCommand}" />
+          </StackPanel>
+          <TextBlock Text="Packs in this import (tick the ones to copy to)" Classes="h" VerticalAlignment="Center" />
+        </DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,6" IsVisible="{Binding IsReadingAll}">
+          <TextBlock Text="{Binding ReadText}" Classes="dim" />
+          <ProgressBar Value="{Binding ReadProgress}" Maximum="100" />
+        </StackPanel>
+        <Border Classes="card" Padding="4">
+          <ScrollViewer>
+            <ItemsControl ItemsSource="{Binding Slots}" Margin="0,0,14,0">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Padding="6" Margin="0,0,0,4" CornerRadius="4" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                    <Grid ColumnDefinitions="34,*,Auto">
+                      <CheckBox Grid.Column="0" IsChecked="{Binding Picked}" IsEnabled="{Binding CanPick}" VerticalAlignment="Top" />
+                      <StackPanel Grid.Column="1" Spacing="2">
+                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Detail}" Classes="dim" FontSize="12" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding StatusText}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding !HasProblem}" />
+                        <TextBlock Text="{Binding StatusText}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding HasProblem}"
+                                   Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                        <TextBlock Text="{Binding LicenceText}" FontSize="12" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding Warning}" FontSize="12" TextWrapping="Wrap" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                                   IsVisible="{Binding Warning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                        <CheckBox IsChecked="{Binding LicenceConfirmed}" IsVisible="{Binding ShowLicenceTick}">
+                          <TextBlock Text="I confirm this licence applies to this pack" FontSize="12" TextWrapping="Wrap" />
+                        </CheckBox>
+                        <TextBlock Text="{Binding Note}" Classes="dim" FontSize="12" TextWrapping="Wrap"
+                                   IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Top" Margin="8,0,0,0" IsVisible="{Binding IsWaiting}">
+                        <Button Content="Open" Command="{Binding $parent[UserControl].DataContext.OpenSlotCommand}" CommandParameter="{Binding}"
+                                ToolTip.Tip="See this pack's files and previews, and change its settings" />
+                        <Button Content="Skip" Command="{Binding $parent[UserControl].DataContext.SkipSlotCommand}" CommandParameter="{Binding}"
+                                ToolTip.Tip="Leave this pack out of the import" />
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Border>
+      </DockPanel>
+    </Grid>
+  </DockPanel>
+  </Panel>
 </UserControl>

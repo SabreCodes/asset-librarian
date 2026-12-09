@@ -69,6 +69,50 @@ if (args[0] == "previews")
     return 0;
 }
 
+// "batch <library> <outDir> <archive> [more archives]": "Use these settings for other packs": the first pack's author
+// and licence copied to the rest, the licences confirmed, then a pack opened with its copied licence.
+if (args[0] == "batch")
+{
+    var bvm = new MainViewModel();
+    var bw = new MainWindow { DataContext = bvm, Width = 1500, Height = 900 };
+    bw.Show();
+    bvm.OpenLibrary(args[1]);
+    bvm.ScanCommand.Execute(null); // import needs a scanned library, as in the app
+    Pump(2000);
+    var dir = args[2];
+    var review = new ImportReviewViewModel(bvm, args.Skip(3).ToList());
+    _ = bw.ShowImportReview(review);
+    Pump(1500);
+    review.Vendor = "Example Studio"; review.Origin = "itch.io"; review.TagsText += ", Style/Low poly";
+    Pump(300);
+    Save(bw, Path.Combine(dir, "batch-1-review.png"));
+    review.OpenBatchCommand.Execute(null);
+    Pump(2500);
+    Save(bw, Path.Combine(dir, "batch-2-list.png"));
+    review.PickAllCommand.Execute(null);
+    review.ApplyToPickedCommand.Execute(null);
+    Pump(800);
+    Save(bw, Path.Combine(dir, "batch-3-copied.png"));
+    review.ConfirmPickedLicencesCommand.Execute(null);
+    Pump(800);
+    Save(bw, Path.Combine(dir, "batch-4-confirmed.png"));
+    review.OpenSlotCommand.Execute(review.Slots[1]);
+    Pump(1500);
+    Save(bw, Path.Combine(dir, "batch-5-open-copied.png"));
+    Console.WriteLine(string.Join("\n", review.Slots.Select(s => $"{s.Title}: {s.StatusText} | {s.LicenceText} | {s.Warning}")));
+    review.OpenBatchCommand.Execute(null);
+    Pump(800);
+    review.ImportAllCommand.Execute(null);
+    Pump(4000);
+    Save(bw, Path.Combine(dir, "batch-6-after-import-all.png"));
+    Console.WriteLine(review.BatchMessage);
+    Console.WriteLine(string.Join("\n", review.Slots.Select(s => $"{s.Title}: {s.StatusText}")));
+    // A red licence ticked by hand: the pack becomes ready and "Import all" turns back on.
+    var red = review.Slots.FirstOrDefault(s => s.ShowLicenceTick && !s.LicenceConfirmed);
+    if (red != null) { red.LicenceConfirmed = true; Pump(300); Console.WriteLine($"after ticking {red.Title}: can import all = {review.CanImportAll} ({review.ImportAllText})"); }
+    return 0;
+}
+
 // "askscan <library> <outDir>": an unscanned library and the import button: the "scan first" pop-up.
 if (args[0] == "askscan")
 {
