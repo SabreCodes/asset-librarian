@@ -84,6 +84,19 @@ public partial class MainWindow : AppWindow, IUiHost
         if (item != null) Nav.SelectedItem = item; else ShowPage(tag);
     }
 
+    public async Task<bool> Ask(string title, string message, string yes, string no)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 460 },
+            PrimaryButtonText = yes,
+            CloseButtonText = no,
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        return await dialog.ShowAsync(this) == ContentDialogResult.Primary;
+    }
+
     // ---------- History (undo) ----------
 
     private async Task RefreshHistory()

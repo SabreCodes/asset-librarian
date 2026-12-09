@@ -1,6 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:svc="using:AssetLibrarian.App.Services"
+             xmlns:pages="using:AssetLibrarian.App.Views.Pages"
              x:Class="AssetLibrarian.App.Views.Pages.PackageContentsView">
   <!-- What's inside a .unitypackage or archive: type sections, search, and a preview of the clicked file. -->
   <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="6">
@@ -40,12 +40,12 @@
                   ToolTip.Tip="Close the preview and give the list its room back" />
           <TextBlock Text="Preview" FontWeight="SemiBold" VerticalAlignment="Center" />
         </DockPanel>
-        <ScrollViewer MaxHeight="330">
+        <ScrollViewer MaxHeight="300">
           <StackPanel Spacing="6">
-            <Image Source="{Binding PreviewImage}" Stretch="Uniform" MaxHeight="210" svc:PreviewInput.Enabled="True"
+            <pages:ModelPreviewView DataContext="{Binding Viewer}" IsVisible="{Binding IsActive}" ImageHeight="160" />
+            <Image Source="{Binding PreviewImage}" Stretch="Uniform" MaxHeight="210"
                    IsVisible="{Binding PreviewImage, Converter={x:Static ObjectConverters.IsNotNull}}" />
-            <TextBlock Text="Drag to turn · right-drag to move · scroll to zoom · double-click to reset" FontSize="11" Classes="dim"
-                       IsVisible="{Binding IsModelPreview}" TextWrapping="Wrap" />
+            <Button Command="{Binding PlaySoundCommand}" Classes="accent" MinWidth="90" IsVisible="{Binding IsAudioPreview}"><TextBlock Text="{Binding PlayText}" /></Button>
             <SelectableTextBlock Text="{Binding PreviewText}" TextWrapping="Wrap" FontSize="12" MaxHeight="200"
                                  IsVisible="{Binding PreviewText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             <TextBlock Text="{Binding PreviewInfo}" FontSize="11" Classes="dim" TextWrapping="Wrap" />

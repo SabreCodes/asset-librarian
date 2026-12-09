@@ -14,7 +14,7 @@ using AssetLibrarian.Core.Sync;
 
 namespace AssetLibrarian.App.ViewModels;
 
-public partial class MainViewModel : ObservableObject, IModelPreviewTarget
+public partial class MainViewModel : ObservableObject
 {
     public const int MaxListed = 20000;
     public const int MaxTiles = 1500;
@@ -29,8 +29,8 @@ public partial class MainViewModel : ObservableObject, IModelPreviewTarget
     private CancellationTokenSource? _cts;
     private readonly AudioPlayer _audio = new();
     private readonly SemaphoreSlim _thumbGate = new(2);
-    private PreviewModel? _model;
-    private readonly ModelCamera _camera = new();
+    /// <summary>The 3D preview, the same one the Import review and package listings use.</summary>
+    public ModelViewer Viewer { get; } = new();
 
     /// <summary>"v0.1.42": the release this build came from (local builds show v0.1.0).</summary>
     public string AppVersion => Version;
@@ -123,7 +123,11 @@ public partial class MainViewModel : ObservableObject, IModelPreviewTarget
         RefreshProjectChoices();
         switch (next)
         {
-            case "import": Ui?.Navigate("import"); Status = "Setup saved. Choose the folder with your downloads or archives to import."; break;
+            case "import":
+                Ui?.Navigate("import");
+                Status = "Setup saved. Click Import… to pick the archives or downloads to bring in.";
+                if (Paths != null && Catalogue == null) _ = ReadyForImport();
+                break;
             case "scan": Ui?.Navigate("library"); if (Catalogue == null) ScanCommand.Execute(null); break;
             default: Ui?.Navigate("library"); break;
         }
@@ -215,6 +219,26 @@ public partial class MainViewModel : ObservableObject, IModelPreviewTarget
         Status = $"Removed '{e.Name}' from the list. Nothing on disk was touched; add it again any time.";
         if (Settings.Libraries.Count > 0) OpenLibrary(Settings.Libraries[0].Root);
         else { _views.Clear(); Paths = null; Catalogue = null; LibraryRoot = "(no library chosen)"; Settings.LibraryRoot = null; Settings.Save(); RefreshLibraryChoices(); AfterCatalogueChanged(); }
+    }
+
+    /// <summary>
+    /// Importing needs the library scanned first (it checks for packs already there and where things go). When it isn't,
+    /// a pop-up offers to scan now and the import carries on afterwards. True when the library is ready.
+    /// </summary>
+    public async Task<bool> ReadyForImport()
+    {
+        if (Paths != null && Catalogue != null) return true;
+        if (Paths == null || Ui == null || IsBusy) return NeedOneLibrary();
+        var name = Settings.Libraries.FirstOrDefault(l => AppSettings.SamePath(l.Root, Paths.Root))?.Name ?? Path.GetFileName(Paths.Root.TrimEnd('\\', '/'));
+        bool scan = await Ui.Ask("Scan your library first",
+            $"Before you can import, the app needs to scan {name} once, so it knows what's already there and where new packs go. " +
+            "Scanning only reads your files; nothing is moved or changed. The first scan can take a few minutes on a big library.",
+            "Scan now", "Not now");
+        if (!scan) { Status = "Import needs a scanned library. Click Scan on the Library page (or Import… again) when you're ready."; return false; }
+        await Scan();
+        if (Catalogue == null) return false;
+        Status = "Library scanned. " + Status;
+        return true;
     }
 
     /// <summary>Tools that move or change files work on one library at a time.</summary>
@@ -412,7 +436,7 @@ public partial class MainViewModel : ObservableObject, IModelPreviewTarget
     {
         _audio.Stop();
         IsPlaying = false;
-        PreviewImage = null; PreviewText = null; IsModelPreview = false; IsAudioPreview = false; _model = null; PackageContents = null;
+        PreviewImage = null; PreviewText = null; IsModelPreview = false; IsAudioPreview = false; Viewer.Clear(); PackageContents?.StopSound(); PackageContents = null;
         ClearColoursAndShapes();
         IsBlendSelected = item != null && !item.Record.IsInContainer && item.Record.Extension == ".blend";
         Related.Clear(); RelatedNotes = "";
@@ -470,17 +494,16 @@ public partial class MainViewModel : ObservableObject, IModelPreviewTarget
                 var m = await Task.Run(() => ModelPreview.Load(file));
                 var options = await Task.Run(() => AttachTextures(m, a, view));
                 if (item != Current) return;
-                _model = m; _camera.Reset();
-                SetTextureChoices(options, view);
-                _modelTextures = m.Meshes.Select(x => x.Texture).ToList();
-                HasModelTextures = _modelTextures.Any(t => t != null);
-                if (!ShowTextures) foreach (var mesh in m.Meshes) mesh.Texture = null;
+                Viewer.Show(m, options.Select(o => new TextureOption(o.Name, () =>
+                {
+                    var f = ContainerAccess.LocalFile(o.Texture, view.Paths);
+                    return f == null ? null : BitmapHelper.LoadPixels(f);
+                })));
                 IsModelPreview = true;
                 SetupColoursAndShapes(item.Group);
-                RenderModel();
                 if (item.Group?.Colours is { Count: > 1 } cs) Details += $"\n🎨 {cs.Count} colours from one texture sheet (one mesh; in Unity one material per colour)";
                 if (item.Group?.Shapes is { Count: > 0 } shs) Details += $"\nShapes: Main, {string.Join(", ", shs.Select(x => x.Name))}";
-                Details += $"\nMesh: {m.Triangles:N0} triangles, {m.Vertices:N0} vertices, {m.Meshes.Count} parts, {m.Materials} materials" +
+                Details += $"\nMesh: {m.Triangles:N0} triangles, {m.Vertices:N0} vertices, {m.Meshes.Count} meshes, {m.Materials} materials" +
                            (m.Bones > 0 ? $", rigged ({m.Bones} bone links)" : "") + (m.Animations > 0 ? $", {m.Animations} animation clip(s)" : "") +
                            (m.TextureNames.Count > 0 ? "\nTextures it asks for: " + string.Join(", ", m.TextureNames.Distinct()) : "");
             }
@@ -596,74 +619,6 @@ public partial class MainViewModel : ObservableObject, IModelPreviewTarget
             break;
         }
         return result;
-    }
-
-    private List<Pixels?>? _modelTextures;
-    private LibraryView? _modelView;
-    private List<(string Name, AssetRecord Texture)> _textureOptions = new();
-    /// <summary>Show the model with its textures, or plain grey to see the shape.</summary>
-    [ObservableProperty] private bool _showTextures = true;
-    [ObservableProperty] private bool _hasModelTextures;
-    /// <summary>Colour textures (or saved variants) the preview can swap between. Empty when there's only one.</summary>
-    public ObservableCollection<string> ModelTextureChoices { get; } = new();
-    [ObservableProperty] private string? _modelTexture;
-    [ObservableProperty] private bool _hasTextureChoices;
-    private const string AutoTexture = "As the model sets it";
-
-    private void SetTextureChoices(List<(string Name, AssetRecord Texture)> options, LibraryView view)
-    {
-        _textureOptions = options; _modelView = view;
-        ModelTextureChoices.Clear();
-        if (options.Count > 1) { ModelTextureChoices.Add(AutoTexture); foreach (var o in options) ModelTextureChoices.Add(o.Name); }
-        HasTextureChoices = ModelTextureChoices.Count > 0;
-        _modelTexture = HasTextureChoices ? AutoTexture : null;
-        OnPropertyChanged(nameof(ModelTexture));
-    }
-
-    partial void OnModelTextureChanged(string? value)
-    {
-        if (_model == null || _modelTextures == null || value == null || _modelView is not { } view) return;
-        var model = _model;
-        if (value == AutoTexture)
-        {
-            _ = Task.Run(() => AttachTextures(model, Current!.Record, view)).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                if (_model != model) return;
-                _modelTextures = model.Meshes.Select(x => x.Texture).ToList();
-                if (!ShowTextures) foreach (var m in model.Meshes) m.Texture = null;
-                RenderModel();
-            }));
-            return;
-        }
-        var pick = _textureOptions.FirstOrDefault(o => o.Name == value).Texture;
-        if (pick == null) return;
-        _ = Task.Run(() => { var f = ContainerAccess.LocalFile(pick, view.Paths); return f == null ? null : BitmapHelper.LoadPixels(f); })
-            .ContinueWith(t => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
-            {
-                if (_model != model || t.IsFaulted) return;
-                _modelTextures = model.Meshes.Select(_ => t.Result).ToList();
-                if (ShowTextures) foreach (var m in model.Meshes) m.Texture = t.Result;
-                RenderModel();
-            }));
-    }
-
-    partial void OnShowTexturesChanged(bool value)
-    {
-        if (_model == null || _modelTextures == null) return;
-        for (int i = 0; i < _model.Meshes.Count && i < _modelTextures.Count; i++) _model.Meshes[i].Texture = value ? _modelTextures[i] : null;
-        RenderModel();
-    }
-
-    bool IModelPreviewTarget.CanInteract => IsModelPreview && _model != null;
-    public void RotateModel(double dx, double dy) { if (_model == null) return; _camera.Rotate(dx, dy); RenderModel(); }
-    public void PanModel(double dx, double dy) { if (_model == null) return; _camera.Pan(dx, dy); RenderModel(); }
-    public void ZoomModel(double delta) { if (_model == null) return; _camera.ZoomBy(delta); RenderModel(); }
-    public void ResetView() { if (_model == null) return; _camera.Reset(); RenderModel(); }
-
-    private void RenderModel()
-    {
-        if (_model == null) return;
-        PreviewImage = BitmapHelper.ToBitmap(ModelPreview.Render(_model, 420, 420, _camera.Yaw, _camera.Pitch, _camera.Zoom, 0xFF22262C, _camera.PanX, _camera.PanY));
     }
 
     private string DescribeAsset(AssetItem item)
@@ -1066,7 +1021,7 @@ public partial class MainViewModel : ObservableObject, IModelPreviewTarget
     [RelayCommand]
     private async Task ImportFiles(string? type)
     {
-        if (Ui == null || !NeedOneLibrary()) return;
+        if (Ui == null || !await ReadyForImport()) return;
         var chosen = ImportTypes.FirstOrDefault(t => t.Label == type);
         var patterns = chosen.Patterns ?? ImportTypes.SelectMany(t => t.Patterns).ToArray();
         var what = chosen.Label ?? "anything to import (archives, .blend files, Unity packages, models, textures, sounds)";
@@ -1117,7 +1072,7 @@ public partial class MainViewModel : ObservableObject, IModelPreviewTarget
     [RelayCommand]
     private async Task ImportArchivesInLibrary()
     {
-        if (Ui == null || !NeedOneLibrary()) return;
+        if (Ui == null || !await ReadyForImport()) return;
         var list = Catalogue!.Assets.Where(a => !a.IsInContainer && a.Kind == AssetKind.Archive
                                                && !a.Path.StartsWith(PackDetector.ArchivesFolder + "/", StringComparison.OrdinalIgnoreCase)
                                                && !a.Path.StartsWith(PackDetector.ToDeleteFolder + "/", StringComparison.OrdinalIgnoreCase)
@@ -1130,7 +1085,7 @@ public partial class MainViewModel : ObservableObject, IModelPreviewTarget
     [RelayCommand]
     private async Task ImportBlendsInLibrary()
     {
-        if (Ui == null || !NeedOneLibrary()) return;
+        if (Ui == null || !await ReadyForImport()) return;
         var blender = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(Settings.BlenderPath);
         if (blender == null) { Status = "Blender wasn't found. Install it from blender.org, or set its path in ⚙ Settings."; return; }
         var list = AssetLibrarian.Core.Blender.BlendBatch.Candidates(Catalogue!).Select(a => Paths!.Full(a.Path)).ToList();
