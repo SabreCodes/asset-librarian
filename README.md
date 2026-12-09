@@ -22,6 +22,12 @@ Import packs with their licences, find and preview anything, and send what you n
 
 </div>
 
+> [!NOTE]
+> **Work in progress.** Asset Librarian is young and still changing fast, so expect rough edges.
+> **It is AI-coded:** the code was written by [Claude](https://www.anthropic.com/claude), Anthropic's AI model.
+> A human directs the work and tests the app, but did not write the code by hand. See [How it's made](#how-its-made).
+> Feedback and contributions are very welcome.
+
 ## Why
 
 Asset packs pile up fast: zips from stores and bundles, .unitypackages, .blend files, thousands of sound effects,
@@ -111,10 +117,26 @@ dotnet run --project src/AssetLibrarian.App
 Every push to `main` is tested and built on GitHub Actions, and published as a release with the installer
 ([Velopack](https://velopack.io/)).
 
+## How it's made
+
+Asset Librarian is an AI-coded project. All of the code, tests, build setup and docs were written by
+[Claude](https://www.anthropic.com/claude), an AI model made by Anthropic. The human side of the project is prompting:
+deciding what the app should do, describing bugs and changes, testing it on Windows, and reviewing and merging the
+changes. No code was written by hand.
+
+That is why the project leans on automated tests and on safety rules built into the code (see above). It also means
+there will be bugs that only show up on real machines with real libraries, so reports from people using it are
+especially useful.
+
 ## Contributing
 
-Bug reports and ideas are welcome in [Issues](https://github.com/SabreCodes/asset-librarian/issues). Pull requests
-are welcome too: please keep the safety rules above intact, and add a test for anything that moves files.
+This is a work in progress and feedback of any kind is welcome, including "this confused me".
+
+- **Found a bug?** [Report a bug](https://github.com/SabreCodes/asset-librarian/issues/new?template=bug_report.yml).
+  Your app version, Windows version and a screenshot help a lot.
+- **Have an idea?** [Suggest a feature](https://github.com/SabreCodes/asset-librarian/issues/new?template=feature_request.yml).
+- **Want to send code?** Pull requests are welcome, whether you write the code yourself or with an AI tool. Please keep
+  the safety rules above intact, add a test for anything that moves files, and make sure `dotnet test` passes.
 
 ## Support the project
 
