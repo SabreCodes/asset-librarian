@@ -92,6 +92,18 @@ public static partial class ReadmeScanner
         (new(@"(?:twitter|x)\.com/@?([\w]{2,30})", RegexOptions.IgnoreCase | RegexOptions.Compiled), 1, "Twitter/X address"),
     };
 
+    /// <summary>
+    /// The warning for terms in <paramref name="text"/> that don't allow commercial use or changes (NC, ND, personal use
+    /// only), or null when it names none of those.
+    /// </summary>
+    public static string? RestrictionIn(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        foreach (var rule in Rules)
+            if (rule.Warning != null && rule.Pattern.IsMatch(text)) return rule.Warning;
+        return null;
+    }
+
     /// <summary>Reads the given files (archive path, text), most likely first.</summary>
     public static ReadmeFindings Scan(IEnumerable<(string Path, string Text)> files)
     {

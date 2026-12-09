@@ -64,6 +64,19 @@ public sealed class PackReview
     /// <summary>A licence confirmed by hand: the app writes the licence file.</summary>
     public bool LicenceConfirmed { get; set; }
     public string? LicenceNotes { get; set; }
+    /// <summary>
+    /// A licence file copied from another pack in the same import (its bytes, read when the settings were copied).
+    /// It only counts once <see cref="LicenceConfirmed"/> is ticked for this pack: a copied licence is never confirmed for you.
+    /// </summary>
+    public byte[]? CopiedLicence { get; set; }
+    /// <summary>File name of <see cref="CopiedLicence"/>, e.g. "License.txt".</summary>
+    public string? CopiedLicenceName { get; set; }
+    /// <summary>The pack a licence was copied from (a file or a chosen licence), or null when it wasn't copied.</summary>
+    public string? LicenceCopiedFrom { get; set; }
+    /// <summary>The tags the app suggested when the pack was read (copying tags to other packs leaves these out: they describe this pack).</summary>
+    public List<string>? SuggestedTags { get; set; }
+    /// <summary>The model format chosen with "Only .fbx" and the like, so it can be copied to other packs.</summary>
+    public string? OnlyFormat { get; set; }
 
     /// <summary>What the pack's readme / text files say about licence, author and source site (suggestions only).</summary>
     public ReadmeFindings? Readme { get; set; }
@@ -86,6 +99,7 @@ public sealed class PackReview
     public bool LicenceResolved =>
         (LicenceEntry != null && Entries.Any(e => e.Path == LicenceEntry && e.Include))
         || (LicenceFromFile != null && File.Exists(LicenceFromFile))
+        || (CopiedLicence != null && LicenceConfirmed)
         || (LicenceConfirmed && Licence != "Unknown" && Licence.Trim().Length > 0);
 
     /// <summary>What still blocks the import, or null when it's ready.</summary>
@@ -330,6 +344,12 @@ public static partial class PackImporter
         {
             licenceBytes = File.ReadAllBytes(r.LicenceFromFile);
             licenceName = System.IO.Path.GetFileName(r.LicenceFromFile);
+        }
+        else if (r.CopiedLicence != null)
+        {
+            // Copied from another pack in the same import and confirmed for this one. Same text = stored once.
+            licenceBytes = r.CopiedLicence;
+            licenceName = $"{r.Vendor} - {r.Name} - {r.CopiedLicenceName ?? "licence.txt"}";
         }
         else
         {
