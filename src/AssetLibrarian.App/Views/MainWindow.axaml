@@ -39,6 +39,9 @@
         <ui:NavigationViewItem Content="Library" Tag="library" ToolTip.Tip="Browse, search and preview your assets">
           <ui:NavigationViewItem.IconSource><ui:FontIconSource Glyph="📚" FontFamily="{StaticResource Emoji}" /></ui:NavigationViewItem.IconSource>
         </ui:NavigationViewItem>
+        <ui:NavigationViewItem Content="Source" Tag="source" ToolTip.Tip="Source files kept out of the Library: .blend, .psd and other editable originals, each pack's _Source folder, and .blend files parked by Split all">
+          <ui:NavigationViewItem.IconSource><ui:FontIconSource Glyph="🛠" FontFamily="{StaticResource Emoji}" /></ui:NavigationViewItem.IconSource>
+        </ui:NavigationViewItem>
         <ui:NavigationViewItem Content="Packs" Tag="packs" ToolTip.Tip="Every pack as a card: click one to see its assets">
           <ui:NavigationViewItem.IconSource><ui:FontIconSource Glyph="📦" FontFamily="{StaticResource Emoji}" /></ui:NavigationViewItem.IconSource>
         </ui:NavigationViewItem>

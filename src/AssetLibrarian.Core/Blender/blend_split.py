@@ -32,6 +32,28 @@ def import_model(path):
         raise RuntimeError("Blender found nothing in " + os.path.basename(path) + ".")
 
 
+def plain_colours():
+    """Materials whose colour is set on a node other than Principled BSDF (a Diffuse BSDF, say) export as grey, because
+    the FBX and OBJ exporters only read Principled BSDF or the material's viewport colour. Copy the node's colour into
+    the viewport colour, in memory only: the .blend is never saved."""
+    for mat in bpy.data.materials:
+        try:
+            if not mat.use_nodes or mat.node_tree is None:
+                continue
+            nodes = mat.node_tree.nodes
+            if any(n.type == "BSDF_PRINCIPLED" for n in nodes):
+                continue
+            for n in nodes:
+                if n.type in ("BSDF_DIFFUSE", "EMISSION", "BSDF_TOON", "SUBSURFACE_SCATTERING", "BSDF_GLOSSY") and "Color" in n.inputs:
+                    socket = n.inputs["Color"]
+                    if not socket.is_linked:
+                        c = socket.default_value
+                        mat.diffuse_color = (c[0], c[1], c[2], 1.0)
+                        break
+        except Exception as e:
+            print("colour copy failed", mat.name, e)
+
+
 def safe(name):
     s = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip().rstrip(".")
     return s or "_"
@@ -77,6 +99,7 @@ def main():
     elif not bpy.data.filepath:
         raise RuntimeError("Blender could not open the .blend file (damaged, or saved by a newer Blender).")
     os.makedirs(out_dir, exist_ok=True)
+    plain_colours()
     scene = bpy.context.scene
     if bpy.context.object and bpy.context.object.mode != "OBJECT":
         bpy.ops.object.mode_set(mode="OBJECT")

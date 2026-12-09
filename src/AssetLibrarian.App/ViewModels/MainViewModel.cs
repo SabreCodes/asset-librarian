@@ -68,6 +68,9 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _resultCount = "";
     [ObservableProperty] private string _selectionText = "";
     [ObservableProperty] private string _unityProjectText = "(none)";
+    /// <summary>True on the Source page: the same browser, listing only source files (.blend, .psd, _Source folders...).
+    /// False on the Library page, which leaves them out.</summary>
+    [ObservableProperty] private bool _sourceMode;
 
     // Libraries
     public ObservableCollection<LibraryChoice> LibraryChoices { get; } = new();
@@ -348,6 +351,7 @@ public partial class MainViewModel : ObservableObject
     partial void OnIncludePackageContentsChanged(bool value) => ApplyFilter();
     partial void OnShowTilesChanged(bool value) => ApplyFilter();
     partial void OnBaseAssetsOnlyChanged(bool value) => ApplyFilter();
+    partial void OnSourceModeChanged(bool value) => ApplyFilter();
     partial void OnPackFilterChanged(string value) => RefreshPacks();
     partial void OnSelectedPackChanged(PackItem? value)
     {
@@ -379,12 +383,15 @@ public partial class MainViewModel : ObservableObject
         bool kindSet = SelectedKind != "All kinds" && Enum.TryParse<AssetKind>(SelectedKind, out _);
         var kind = kindSet ? Enum.Parse<AssetKind>(SelectedKind) : AssetKind.Other;
         var all = new List<(AssetRecord A, LibraryView V)>();
-        int hidden = 0;
+        int hidden = 0, sources = 0;
         foreach (var v in _views.Where(v => v.Catalogue != null))
         {
             if (SelectedPack?.View is { } pv && pv != v) continue;
             // Files in _ToDelete are on their way out: the Delete list page deals with them, browsing doesn't show them.
             IEnumerable<AssetRecord> q = v.Catalogue!.Assets.Where(a => !PackDetector.InQuarantine(a.Path));
+            // Source files (.blend, .psd, _Source folders...) have their own page; the Library lists the rest.
+            if (SourceMode) q = q.Where(SourceFiles.IsSource).Concat(v.BlendSources);
+            else q = q.Where(a => { if (!SourceFiles.IsSource(a)) return true; sources++; return false; });
             if (SelectedPack?.Info is { } pi) q = q.Where(a => a.PackKey.Equals(pi.Key, StringComparison.OrdinalIgnoreCase));
             if (!IncludePackageContents) q = q.Where(a => !a.IsInContainer);
             if (kindSet) q = q.Where(a => a.Kind == kind);
@@ -406,12 +413,14 @@ public partial class MainViewModel : ObservableObject
         var packIndex = _views.ToDictionary(v => v, v => v.Catalogue?.PackIndex() ?? new());
         foreach (var (a, v) in all.Take(cap)) Assets.Add(new AssetItem(a, packIndex[v].GetValueOrDefault(a.PackKey), v));
         ResultCount = (all.Count > cap ? $"{all.Count:N0} matches, showing the first {cap:N0} (narrow the search)" : $"{all.Count:N0} items") +
-                      (hidden > 0 ? $" · {hidden:N0} other files hidden by Models only (textures, materials, prefabs...)" : "");
+                      (hidden > 0 ? $" · {hidden:N0} other files hidden by Models only (textures, materials, prefabs...)" : "") +
+                      (!SourceMode && sources > 0 ? $" · {sources:N0} source files are on the Source page" : "");
     }
 
-    /// <summary>What "Models only" keeps: meshes, .blend files, and the packages/archives themselves (click one to look inside).</summary>
+    /// <summary>What "Models only" keeps: meshes, .blend files and other editable originals (on the Source page), and
+    /// the packages/archives themselves (click one to look inside).</summary>
     internal static bool IsModelLike(AssetRecord a) =>
-        a.Kind == AssetKind.Model || a.Extension.Equals(".blend", StringComparison.OrdinalIgnoreCase)
+        a.Kind is AssetKind.Model or AssetKind.SourceArt
         || !a.IsInContainer && a.Kind is AssetKind.UnityPackage or AssetKind.Archive;
 
     public void OnSelectionChanged(IEnumerable<AssetItem> selected)
@@ -579,10 +588,21 @@ public partial class MainViewModel : ObservableObject
         foreach (var mesh in m.Meshes)
         {
             var named = mesh.TextureName == null ? null : textures.FirstOrDefault(t => t.Name.Equals(mesh.TextureName, StringComparison.OrdinalIgnoreCase));
-            var pick = listed.GetValueOrDefault(mesh) ?? (named != null && IsColour(named) ? named : fallback);
+            var pick = listed.GetValueOrDefault(mesh) ?? (named != null && IsColour(named) ? named : mesh.HasOwnColour ? null : fallback); // its own colour beats a guess
             if (pick != null) mesh.Texture = Get(pick);
         }
-        return options.Count > 1 ? options : new();
+        // Then the other colour textures in the same pack (colour variants like _01_B, _01_C), the model's folder first.
+        if (a.PackKey.Length > 0)
+        {
+            var folder = Path.GetDirectoryName(a.InnerPath ?? a.Path)?.Replace('\\', '/') ?? "";
+            foreach (var t in view.Catalogue.Assets
+                         .Where(t => t.Kind == AssetKind.Texture && t.PackKey == a.PackKey && IsColour(t) && Classifier.IsPreviewableImage(t.Extension)
+                                     && !PackDetector.InQuarantine(t.Path) && !AssetLibrarian.Core.Import.PackIcon.IsPicture(t.Name))
+                         .OrderBy(t => (Path.GetDirectoryName(t.InnerPath ?? t.Path)?.Replace('\\', '/') ?? "") == folder ? 0 : 1)
+                         .ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase).Take(40))
+                if (!options.Any(o => o.Texture.Id == t.Id)) options.Add((t.Name, t));
+        }
+        return options;
     }
 
     /// <summary>
@@ -1034,25 +1054,55 @@ public partial class MainViewModel : ObservableObject
         var archives = files.Where(AssetLibrarian.Core.Import.PackImporter.CanImport).ToList();
         var blends = files.Where(f => f.EndsWith(".blend", StringComparison.OrdinalIgnoreCase)).ToList();
         var loose = files.Except(archives).Except(blends).ToList();
-        if (archives.Count > 0) await Ui.ShowImportReview(new ImportReviewViewModel(this, archives));
-        if (loose.Count > 0) await ImportLooseFiles(loose);
-        if (blends.Count > 0)
-        {
-            var blender = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(Settings.BlenderPath);
-            if (blender == null) Status = $"{blends.Count} .blend file(s) need Blender (free, blender.org). Install it, or set its path in ⚙ Settings.";
-            else await ImportBlendFiles(blender, blends);
-        }
+        var blender = blends.Count > 0 ? AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(Settings.BlenderPath) : null;
+        await ReviewImports(archives, loose, blends, blender);
     }
 
-    /// <summary>Single files: one new pack, one per file, or added to an existing pack; then the usual review.</summary>
-    private async Task ImportLooseFiles(List<string> files)
+    /// <summary>
+    /// One import review for everything picked: loose files and .blend files go through their own screens first
+    /// (one pack or many; grouping), then every pack joins the same list, so settings can be copied between them.
+    /// </summary>
+    private async Task ReviewImports(List<string> archives, List<string> loose, List<string> blends, string? blender)
+    {
+        var done = new List<string>();
+        var scratch = new List<string>(); // the app's own temp folders, removed at the end
+        var queue = archives.Select(a => (Path.GetFileName(a),
+            (Func<AssetLibrarian.Core.Import.PackReview>)(() => AssetLibrarian.Core.Import.PackImporter.Analyse(a, Settings.AuthorAliases)))).ToList();
+        try
+        {
+            if (loose.Count > 0) queue.AddRange(await PrepareLooseFiles(loose, scratch, done));
+            if (blends.Count > 0)
+            {
+                if (blender == null) done.Add($"⚠ {blends.Count} .blend file(s) need Blender (free, blender.org). Install it, or set its path in ⚙ Settings.");
+                else queue.AddRange(await PrepareBlendFiles(blender, blends, scratch, done));
+            }
+            if (queue.Count > 0)
+            {
+                var vm = new ImportReviewViewModel(this, queue);
+                _suppressImportScan = true;
+                try { await Ui!.ShowImportReview(vm); }
+                finally { _suppressImportScan = false; }
+                done.AddRange(vm.Done);
+            }
+        }
+        finally
+        {
+            foreach (var dir in scratch)
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception) { } // only the app's own scratch copies
+        }
+        AfterImportReview(done);
+    }
+
+    /// <summary>Single files: one new pack, one per file, or added to an existing pack. Returns the packs for the review.</summary>
+    private async Task<List<(string, Func<AssetLibrarian.Core.Import.PackReview>)>> PrepareLooseFiles(List<string> files, List<string> scratchDirs, List<string> done)
     {
         var cat = Catalogue!; var paths = Paths!;
+        var queue = new List<(string, Func<AssetLibrarian.Core.Import.PackReview>)>();
         var ask = new LooseImportViewModel(files, cat.Imported, AssetLibrarian.Core.Import.LooseFiles.SuggestName(files));
         await Ui!.ShowLooseImport(ask);
-        if (ask.Outcome == null) { Status = "Import cancelled. Nothing changed."; return; }
+        if (ask.Outcome == null) { done.Add($"⏭ {files.Count} picked file(s): cancelled, nothing changed"); return queue; }
         var scratch = Path.Combine(paths.TempDir, "loose");
-        var queue = new List<(string, Func<AssetLibrarian.Core.Import.PackReview>)>();
+        scratchDirs.Add(scratch);
         var groups = AssetLibrarian.Core.Import.LooseFiles.Split(files, ask.Outcome != "many");
         foreach (var g in groups)
         {
@@ -1067,8 +1117,7 @@ public partial class MainViewModel : ObservableObject
                 return r;
             }));
         }
-        try { await Ui.ShowImportReview(new ImportReviewViewModel(this, queue)); }
-        finally { try { if (Directory.Exists(scratch)) Directory.Delete(scratch, true); } catch (Exception) { } } // only the app's own lists
+        return queue;
     }
 
     /// <summary>Reviews the archives already sitting in the library (e.g. in "~ TO SORT ~"), not the kept ones in _Archives.</summary>
@@ -1093,49 +1142,43 @@ public partial class MainViewModel : ObservableObject
         if (blender == null) { Status = "Blender wasn't found. Install it from blender.org, or set its path in ⚙ Settings."; return; }
         var list = AssetLibrarian.Core.Blender.BlendBatch.Candidates(Catalogue!).Select(a => Paths!.Full(a.Path)).ToList();
         if (list.Count == 0) { Status = "No .blend files waiting in the library (ones inside zips: import the zip first)."; return; }
-        await ImportBlendFiles(blender, list);
+        await ReviewImports(new(), new(), list, blender);
     }
 
-    internal async Task ImportBlendFiles(string blender, List<string> blends)
+    /// <summary>
+    /// Blender reads each .blend, the grouping screen confirms its parts, and Blender saves the models. Returns the
+    /// packs for the review. Their scratch folders stay until the review closes.
+    /// </summary>
+    private async Task<List<(string, Func<AssetLibrarian.Core.Import.PackReview>)>> PrepareBlendFiles(string blender, List<string> blends, List<string> scratchDirs, List<string> done)
     {
+        var queue = new List<(string, Func<AssetLibrarian.Core.Import.PackReview>)>();
         var paths = Paths!;
-        var done = new List<string>();
         foreach (var blend in blends)
         {
             var work = Path.Combine(paths.TempDir, "blend-" + Guid.NewGuid().ToString("N")[..8]); // the app's own scratch folder
-            try
+            scratchDirs.Add(work);
+            AssetLibrarian.Core.Blender.BlendAnalysis? a = null;
+            await RunBusy($"Blender is reading {Path.GetFileName(blend)}", async ct => { a = await AssetLibrarian.Core.Blender.BlendPack.AnalyseAsync(blender, blend, work, ct); });
+            if (a == null) { done.Add($"⚠ {Path.GetFileName(blend)}: {Status}"); continue; }
+            if (a.Parts.Count == 0) { done.Add($"⚠ {Path.GetFileName(blend)}: no models found"); continue; }
+            var review = new BlendReviewViewModel(blend, a);
+            await Ui!.ShowBlendReview(review);
+            if (review.Outcome == "stop") break;
+            if (review.Outcome == "skip") { done.Add($"⏭ {Path.GetFileName(blend)}: skipped"); continue; }
+            var groups = review.Groups.Select(g => g.Group).Where(g => g.Include).ToList();
+            AssetLibrarian.Core.Import.PackReview? pack = null;
+            await RunBusy("Blender is saving the models", async ct =>
             {
-                AssetLibrarian.Core.Blender.BlendAnalysis? a = null;
-                await RunBusy($"Blender is reading {Path.GetFileName(blend)}", async ct => { a = await AssetLibrarian.Core.Blender.BlendPack.AnalyseAsync(blender, blend, work, ct); });
-                if (a == null) { done.Add($"⚠ {Path.GetFileName(blend)}: {Status}"); continue; }
-                if (a.Parts.Count == 0) { done.Add($"⚠ {Path.GetFileName(blend)}: no models found"); continue; }
-                var review = new BlendReviewViewModel(blend, a);
-                await Ui!.ShowBlendReview(review);
-                if (review.Outcome == "stop") break;
-                if (review.Outcome == "skip") { done.Add($"⏭ {Path.GetFileName(blend)}: skipped"); continue; }
-                var groups = review.Groups.Select(g => g.Group).Where(g => g.Include).ToList();
-                AssetLibrarian.Core.Import.PackReview? pack = null;
-                await RunBusy("Blender is saving the models", async ct =>
-                {
-                    var exportDir = Path.Combine(work, "export");
-                    var files = await AssetLibrarian.Core.Blender.BlendPack.ExportAsync(blender, blend, groups, exportDir, ct);
-                    pack = await Task.Run(() => AssetLibrarian.Core.Blender.BlendPack.BuildReview(blend, a, groups, files, exportDir,
-                        Path.Combine(work, Path.GetFileNameWithoutExtension(blend) + ".zip")), ct);
-                });
-                if (pack == null) { done.Add($"⚠ {Path.GetFileName(blend)}: {Status}"); continue; }
-                var p = pack;
-                var importVm = new ImportReviewViewModel(this, new List<(string, Func<AssetLibrarian.Core.Import.PackReview>)> { (Path.GetFileName(blend), () => p) });
-                _suppressImportScan = true;
-                await Ui.ShowImportReview(importVm);
-                _suppressImportScan = false;
-                done.AddRange(importVm.Done);
-            }
-            finally
-            {
-                try { if (Directory.Exists(work)) Directory.Delete(work, true); } catch (Exception) { } // only the app's own scratch copies
-            }
+                var exportDir = Path.Combine(work, "export");
+                var files = await AssetLibrarian.Core.Blender.BlendPack.ExportAsync(blender, blend, groups, exportDir, ct);
+                pack = await Task.Run(() => AssetLibrarian.Core.Blender.BlendPack.BuildReview(blend, a, groups, files, exportDir,
+                    Path.Combine(work, Path.GetFileNameWithoutExtension(blend) + ".zip")), ct);
+            });
+            if (pack == null) { done.Add($"⚠ {Path.GetFileName(blend)}: {Status}"); continue; }
+            var p = pack;
+            queue.Add((Path.GetFileName(blend), () => p));
         }
-        AfterImportReview(done);
+        return queue;
     }
 
     private bool _suppressImportScan;
