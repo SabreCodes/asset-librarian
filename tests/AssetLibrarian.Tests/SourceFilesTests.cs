@@ -92,6 +92,25 @@ public class SourceFilesTests : IDisposable
     }
 
     [Fact]
+    public void Packs_left_with_only_parked_blends_still_get_a_pack_entry()
+    {
+        Write("3D/Unknown/Crates/Models/Planks.fbx");
+        Write("_Blend Sources/3D/Unknown/Crates/Crates.blend");   // its pack still has a scanned file
+        Write("_Blend Sources/3D/Kenney/Trees/Trees.blend");      // its pack has nothing else left
+        Write("_Blend Sources/3D/Kenney/Trees/Bushes.blend");
+        Write("_Blend Sources/~ TO SORT ~/Rocks/Rocks.blend");
+
+        var cat = new Scanner(_lib).Scan(null);
+        var extra = SourceFiles.ParkedOnlyPacks(SourceFiles.ListBlendSources(new LibraryPaths(_lib)), cat.Packs).OrderBy(p => p.Key, StringComparer.Ordinal).ToList();
+
+        Assert.Equal(new[] { "3D/Kenney/Trees", "~ TO SORT ~/Rocks" }, extra.Select(p => p.Key));
+        var trees = extra[0];
+        Assert.Equal(("Trees", "Kenney", "3D", 2), (trees.Name, trees.Vendor, trees.Domain, trees.FileCount));
+        Assert.Equal(("Rocks", "Unknown", "Mixed"), (extra[1].Name, extra[1].Vendor, extra[1].Domain));
+        Assert.DoesNotContain(cat.Packs, p => p.Key == "3D/Kenney/Trees"); // made up for the picker, never saved
+    }
+
+    [Fact]
     public void No_blend_sources_folder_gives_an_empty_list() =>
         Assert.Empty(SourceFiles.ListBlendSources(new LibraryPaths(_lib)));
 }
