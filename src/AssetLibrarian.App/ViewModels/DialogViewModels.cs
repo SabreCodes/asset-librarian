@@ -196,8 +196,8 @@ public partial class SettingsViewModel : DialogBase
         _themeChoice = Services.ThemeService.ThemeLabel(s.Theme);
         _accentChoice = AccentChoices.Contains(s.Accent) ? s.Accent : "Windows";
         ShortcutsAvailable = Services.ShortcutService.Available;
-        _desktopShortcut = Services.ShortcutService.Has(Velopack.Windows.ShortcutLocation.Desktop);
-        _startMenuShortcut = Services.ShortcutService.Has(Velopack.Windows.ShortcutLocation.StartMenuRoot);
+        _desktopShortcut = Services.ShortcutService.Has(Services.ShortcutPlace.Desktop);
+        _startMenuShortcut = Services.ShortcutService.Has(Services.ShortcutPlace.StartMenu);
     }
 
     // Shortcuts change straight away (installed app only).
@@ -207,15 +207,25 @@ public partial class SettingsViewModel : DialogBase
     [ObservableProperty] private bool _desktopShortcut;
     [ObservableProperty] private bool _startMenuShortcut;
     [ObservableProperty] private string _shortcutResult = "";
-    partial void OnDesktopShortcutChanged(bool value) => ChangeShortcut(Velopack.Windows.ShortcutLocation.Desktop, value, "Desktop");
-    partial void OnStartMenuShortcutChanged(bool value) => ChangeShortcut(Velopack.Windows.ShortcutLocation.StartMenuRoot, value, "Start menu");
+    partial void OnDesktopShortcutChanged(bool value) => ChangeShortcut(Services.ShortcutPlace.Desktop, value, "Desktop");
+    partial void OnStartMenuShortcutChanged(bool value) => ChangeShortcut(Services.ShortcutPlace.StartMenu, value, "Start menu");
 
-    private void ChangeShortcut(Velopack.Windows.ShortcutLocation where, bool on, string label)
+    private void ChangeShortcut(Services.ShortcutPlace where, bool on, string label)
     {
         var problem = Services.ShortcutService.Set(where, on);
-        if (problem != null) { ShortcutResult = $"Couldn't change the {label} shortcut: {problem}"; return; }
+        if (problem != null)
+        {
+            ShortcutResult = $"Couldn't change the {label} shortcut: {problem}";
+            // Show what's really there, not the tick that failed.
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                if (where == Services.ShortcutPlace.Desktop) { _desktopShortcut = Services.ShortcutService.Has(where); OnPropertyChanged(nameof(DesktopShortcut)); }
+                else { _startMenuShortcut = Services.ShortcutService.Has(where); OnPropertyChanged(nameof(StartMenuShortcut)); }
+            });
+            return;
+        }
         var s = _main.Settings;
-        if (where == Velopack.Windows.ShortcutLocation.Desktop) s.DesktopShortcut = on; else s.StartMenuShortcut = on;
+        if (where == Services.ShortcutPlace.Desktop) s.DesktopShortcut = on; else s.StartMenuShortcut = on;
         s.Save();
         ShortcutResult = $"{label} shortcut {(on ? "added" : "removed")}.";
     }

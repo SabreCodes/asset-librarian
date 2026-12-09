@@ -549,7 +549,7 @@ public partial class ImportReviewViewModel : DialogBase
                     var blender = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(_main.Settings.BlenderPath);
                     if (blender == null) { PreviewText = "Install Blender (free, blender.org) to preview .blend files, or set its path in ⚙ Settings."; return; }
                     PreviewText = "Asking Blender for a preview (a few seconds)...";
-                    var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{r.SourcePath}|{e.Path}|{e.Size}")))[..16];
+                    var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{r.SourcePath}|{e.Path}|{e.Size}|colours")))[..16];
                     var fbx = await Task.Run(async () =>
                     {
                         var f = PackImporter.ExtractForPreview(r.SourcePath, e.Path, temp);
@@ -646,7 +646,7 @@ public partial class ImportReviewViewModel : DialogBase
             // The texture the material names (if it's a colour texture), else the best guess from the pack.
             var named = mesh.TextureName == null ? null
                 : textures.FirstOrDefault(t => t.Name.Equals(Path.GetFileName(mesh.TextureName), StringComparison.OrdinalIgnoreCase) && TextureGuess.LooksLikeColour(t.Name));
-            var pick = named?.Path ?? guess;
+            var pick = named?.Path ?? (mesh.HasOwnColour ? null : guess); // its own colour beats a guess
             if (pick != null) mesh.Texture = Load(pick);
         }
         // Colour textures to swap between: the model's own folder first, then the rest of the pack (up to 40).

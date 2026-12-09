@@ -263,7 +263,7 @@ public partial class PackageContentsViewModel : ObservableObject
             var named = mesh.TextureName == null ? null
                 : textures.FirstOrDefault(t => t.Name.Equals(System.IO.Path.GetFileName(mesh.TextureName), StringComparison.OrdinalIgnoreCase) && TextureGuess.LooksLikeColour(t.Name))
                   ?? textures.FirstOrDefault(t => System.IO.Path.GetFileNameWithoutExtension(t.Name).Equals(System.IO.Path.GetFileNameWithoutExtension(mesh.TextureName), StringComparison.OrdinalIgnoreCase));
-            var pick = named ?? (guess == null ? null : textures.FirstOrDefault(t => t.Path == guess));
+            var pick = named ?? (guess == null || mesh.HasOwnColour ? null : textures.FirstOrDefault(t => t.Path == guess)); // its own colour beats a guess
             perMesh.Add(pick);
             if (pick != null) want[pick.Id] = pick;
         }
