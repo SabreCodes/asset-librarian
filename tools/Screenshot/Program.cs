@@ -99,6 +99,12 @@ vm.OpenLibrary(lib);
 vm.SearchText = search;
 Pump(500);
 Save(w, Path.Combine(outDir, "main.png"));
+// The Source page: the same browser, listing only source files.
+w.Navigate("source");
+Pump(800);
+Save(w, Path.Combine(outDir, "source.png"));
+w.Navigate("library");
+Pump(500);
 
 var item = vm.Assets.FirstOrDefault(a => a.Record.Kind == AssetLibrarian.Core.Model.AssetKind.Model && !a.Record.IsInContainer) ?? vm.Assets.FirstOrDefault();
 if (item != null)

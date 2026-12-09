@@ -51,7 +51,8 @@ public partial class AssetItem : ObservableObject
     {
         AssetKind.Model => "🧊", AssetKind.Texture => "🖼", AssetKind.Audio => "🔊", AssetKind.Animation => "🏃",
         AssetKind.Material => "🎨", AssetKind.Prefab => "📦", AssetKind.UnityPackage => "🎁", AssetKind.Archive => "🗜",
-        AssetKind.Document or AssetKind.Spreadsheet => "📄", AssetKind.Shader => "✨", AssetKind.Scene => "🗺", _ => "•",
+        AssetKind.Document or AssetKind.Spreadsheet => "📄", AssetKind.Shader => "✨", AssetKind.Scene => "🗺",
+        AssetKind.SourceArt => "🛠", _ => "•",
     };
 
     [ObservableProperty] private Bitmap? _thumbnail;
@@ -114,9 +115,13 @@ public sealed class LibraryView
     public AssetLibrarian.Core.Organising.GroupIndex? Groups { get; private set; }
     /// <summary>True when several libraries are shown together, so items say which library they're in.</summary>
     public bool ShowName { get; set; }
+    /// <summary>The .blend files parked in _Blend Sources (not in the catalogue), listed on the Source page.</summary>
+    public List<AssetRecord> BlendSources { get; private set; } = new();
 
     public void Rebuild()
     {
+        try { BlendSources = Directory.Exists(Paths.Root) ? AssetLibrarian.Core.Scanning.SourceFiles.ListBlendSources(Paths) : new(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { BlendSources = new(); }
         Relations = Catalogue == null ? null : new AssetLibrarian.Core.Organising.RelationFinder(Catalogue);
         Groups = Catalogue == null || Relations == null ? null : new AssetLibrarian.Core.Organising.GroupIndex(Catalogue, Relations);
     }

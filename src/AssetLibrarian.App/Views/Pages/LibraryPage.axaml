@@ -109,6 +109,8 @@
         </SplitButton>
       </StackPanel>
     </Grid>
+    <ui:InfoBar DockPanel.Dock="Top" Severity="Informational" IsOpen="{Binding SourceMode}" IsClosable="False" Title="Source files" Margin="0,0,0,8"
+                Message="Files you edit in another program: .blend, .psd and other originals, each pack's _Source folder, and the .blend files Split all parked in _Blend Sources. They're kept out of the Library so it only lists what you use in a game." />
     <DockPanel DockPanel.Dock="Top" Margin="2,0,2,8">
       <TextBlock DockPanel.Dock="Right" Text="{Binding LibraryRoot}" Classes="dim" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="500" />
       <TextBlock Text="{Binding ResultCount}" Classes="dim" FontSize="12" />
