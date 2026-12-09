@@ -61,14 +61,18 @@ public partial class AssetItem : ObservableObject
 
 public partial class PackItem : ObservableObject
 {
-    public PackItem(PackInfo? info, string label, LibraryView? view = null)
+    public PackItem(PackInfo? info, string label, LibraryView? view = null, bool parked = false)
     {
+        Parked = parked;
         Info = info;
         _label = label;
         View = view;
     }
     public PackInfo? Info { get; }
     public LibraryView? View { get; }
+    /// <summary>A pack that only has .blend files parked in _Blend Sources: listed on the Source page, not in the catalogue,
+    /// so its details can't be edited.</summary>
+    public bool Parked { get; }
     [ObservableProperty] private string _label;
     public string Sub => Info == null ? "" : $"{Info.Vendor} · {Info.Domain} · {Info.SourceType} · {CatalogueExporter.Bytes(Info.TotalBytes)}" + (View is { ShowName: true } v ? $" · {v.Entry.Name}" : "");
 }

@@ -351,11 +351,15 @@ public partial class MainViewModel : ObservableObject
     partial void OnIncludePackageContentsChanged(bool value) => ApplyFilter();
     partial void OnShowTilesChanged(bool value) => ApplyFilter();
     partial void OnBaseAssetsOnlyChanged(bool value) => ApplyFilter();
-    partial void OnSourceModeChanged(bool value) => ApplyFilter();
+    partial void OnSourceModeChanged(bool value)
+    {
+        RefreshPacks(); // the Source page also lists packs that only have parked .blend files
+        ApplyFilter();
+    }
     partial void OnPackFilterChanged(string value) => RefreshPacks();
     partial void OnSelectedPackChanged(PackItem? value)
     {
-        LoadPackEditor(value?.Info);
+        LoadPackEditor(value is { Parked: false } ? value.Info : null);
         ApplyFilter();
     }
 
@@ -364,13 +368,16 @@ public partial class MainViewModel : ObservableObject
         var keep = SelectedPack?.Info?.Key;
         var keepView = SelectedPack?.View;
         Packs.Clear();
-        var all = _views.Where(v => v.Catalogue != null).SelectMany(v => v.Catalogue!.Packs.Where(p => !PackDetector.InQuarantine(p.Key)).Select(p => (v, p))).ToList();
+        var all = _views.Where(v => v.Catalogue != null).SelectMany(v => v.Catalogue!.Packs.Where(p => !PackDetector.InQuarantine(p.Key)).Select(p => (v, p, Parked: false))).ToList();
         if (all.Count == 0 && _views.All(v => v.Catalogue == null)) return;
+        if (SourceMode)
+            foreach (var v in _views.Where(v => v.Catalogue != null))
+                all.AddRange(SourceFiles.ParkedOnlyPacks(v.BlendSources, v.Catalogue!.Packs).Select(p => (v, p, Parked: true)));
         Packs.Add(new PackItem(null, $"All packs ({all.Count})"));
-        foreach (var (v, p) in all.OrderBy(x => x.p.Domain).ThenBy(x => x.p.Vendor).ThenBy(x => x.p.Name))
+        foreach (var (v, p, parked) in all.OrderBy(x => x.p.Domain).ThenBy(x => x.p.Vendor).ThenBy(x => x.p.Name))
         {
             if (PackFilter.Length > 0 && !(p.Name + " " + p.Vendor + " " + p.Key).Contains(PackFilter, StringComparison.OrdinalIgnoreCase)) continue;
-            Packs.Add(new PackItem(p, p.Name, v));
+            Packs.Add(new PackItem(p, p.Name, v, parked));
         }
         SelectedPack = Packs.FirstOrDefault(p => p.Info?.Key == keep && p.View == keepView) ?? Packs.FirstOrDefault();
     }
@@ -785,7 +792,7 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void SavePack()
     {
-        if (SelectedPack is not { Info: { } p, View: { Catalogue: { } cat } view }) return;
+        if (SelectedPack is not { Parked: false, Info: { } p, View: { Catalogue: { } cat } view }) return;
         p.Name = EditName.Trim(); p.Vendor = EditVendor.Trim(); p.Licence = EditLicence.Trim(); p.Domain = EditDomain; p.Notes = EditNotes;
         p.UserEdited = true;
         CatalogueStore.Save(view.Paths, cat);

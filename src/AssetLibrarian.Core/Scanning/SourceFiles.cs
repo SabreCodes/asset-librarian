@@ -65,6 +65,26 @@ public static partial class SourceFiles
         return list.OrderBy(a => a.Path, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    /// <summary>Packs that only have parked .blend files left (Split all moved their only file out, so the scan no longer
+    /// has a record for them). Made up from the pack keys so the Source page can still pick them; not saved anywhere.</summary>
+    public static List<PackInfo> ParkedOnlyPacks(IEnumerable<AssetRecord> parked, IEnumerable<PackInfo> known)
+    {
+        var have = known.Select(p => p.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var list = new List<PackInfo>();
+        foreach (var g in parked.Where(a => !have.Contains(a.PackKey)).GroupBy(a => a.PackKey, StringComparer.OrdinalIgnoreCase))
+        {
+            var segs = g.Key.Split('/');
+            bool organised = segs.Length == 3 && PackDetector.Domains.Contains(segs[0], StringComparer.OrdinalIgnoreCase);
+            list.Add(new PackInfo
+            {
+                Key = g.Key, Name = PackDetector.NiceName(g.Key),
+                Vendor = organised ? segs[1] : "Unknown", Domain = organised ? segs[0] : "Mixed",
+                SourceType = "Parked .blend only", FileCount = g.Count(), TotalBytes = g.Sum(a => a.Size),
+            });
+        }
+        return list;
+    }
+
     [GeneratedRegex(@"source[ _-]?files?$", RegexOptions.IgnoreCase)]
     private static partial Regex SourceFilesName();
 }
