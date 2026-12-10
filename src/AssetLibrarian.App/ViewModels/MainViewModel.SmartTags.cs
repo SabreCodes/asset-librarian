@@ -174,9 +174,9 @@ public partial class SmartPick : ObservableObject
 /// <summary>By tag: one tag, how many files would get it, and why. Its tick covers every file (part-ticked when mixed).</summary>
 public partial class SmartTagRow : ObservableObject
 {
-    public SmartTagRow(string tag, List<SmartPick> picks)
+    public SmartTagRow(string tag, List<SmartPick> picks, Action<SmartTagRow>? toggle = null)
     {
-        Tag = tag; Picks = picks;
+        Tag = tag; Picks = picks; _toggle = toggle;
         foreach (var p in picks) p.Row = this;
         _ticked = picks.Count(p => p.Include);
         Why = "From " + string.Join(", ", picks.GroupBy(i => i.Suggestion.Why).OrderByDescending(g => g.Count()).Take(3).Select(g => g.Key));
@@ -203,7 +203,14 @@ public partial class SmartTagRow : ObservableObject
         }
     }
     public void Delta(int d) { _ticked += d; if (!_bulk) OnPropertyChanged(nameof(Include)); }
+    private readonly Action<SmartTagRow>? _toggle;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Chevron))] private bool _isOpen;
+    public string Chevron => IsOpen ? "▾" : "▸";
+    [RelayCommand] private void Toggle() => _toggle?.Invoke(this);
 }
+
+/// <summary>By tag, under an opened tag: more files than are listed (search to find the others).</summary>
+public sealed record SmartMoreRow(string Text);
 
 /// <summary>By file: one file and the tags it would get, opened to tick them one by one or add more.</summary>
 public partial class SmartFileRow : ObservableObject
@@ -279,7 +286,7 @@ public partial class SmartTagsViewModel : DialogBase
         }
         _files = byFile.Values.ToList();
         foreach (var f in _files) { f.Counted(); f.AddRow.Added = AddTag; }
-        _tagRows = picks.GroupBy(p => p.Tag, StringComparer.OrdinalIgnoreCase).Select(g => new SmartTagRow(g.Key, g.ToList())).ToList();
+        _tagRows = picks.GroupBy(p => p.Tag, StringComparer.OrdinalIgnoreCase).Select(g => new SmartTagRow(g.Key, g.ToList(), ToggleTag)).ToList();
         Summary = $"{plan.Count:N0} new tag(s) for {_files.Count:N0} file(s) in {scope.ToLowerInvariant().Replace("whole library", "the whole library")}. " +
                   "Nothing has changed yet. Open a file to untick its tags or add ones it missed, or switch to By tag to untick a tag on every file at once. " +
                   "Smart tags only get added: none of your tags are changed or removed, and Revert all takes them back off.";
@@ -308,7 +315,10 @@ public partial class SmartTagsViewModel : DialogBase
     private readonly List<SmartTagRow> _tagRows;
     /// <summary>By tag rows for tags typed in (kept apart from the smart ones, so their "why" stays right).</summary>
     private readonly Dictionary<string, SmartTagRow> _addedRows = new(StringComparer.OrdinalIgnoreCase);
-    public ObservableCollection<SmartTagRow> Rows { get; } = new();
+    /// <summary>By tag: tag rows, each followed by the files that would get it while it's open.</summary>
+    public ObservableCollection<object> Rows { get; } = new();
+    /// <summary>The most files listed under one opened tag.</summary>
+    public const int MaxFilesUnderTag = 2000;
     public const int MaxFiles = 20000;
     [ObservableProperty] private string _shownText = "";
 
@@ -347,7 +357,30 @@ public partial class SmartTagsViewModel : DialogBase
             _ => q.OrderBy(r => r.Tag, n),
         };
         Rows.Clear();
-        foreach (var r in q) Rows.Add(r);
+        foreach (var r in q)
+        {
+            Rows.Add(r);
+            if (r.IsOpen) foreach (var x in TagChildren(r)) Rows.Add(x);
+        }
+    }
+
+    /// <summary>The files a tag would go on, A to Z (each with its own tick).</summary>
+    private static IEnumerable<object> TagChildren(SmartTagRow r)
+    {
+        var picks = r.Picks.OrderBy(p => p.File.Name, AssetLibrarian.Core.Preview.NaturalOrder.Instance).ToList();
+        foreach (var p in picks.Take(MaxFilesUnderTag)) yield return p;
+        if (picks.Count > MaxFilesUnderTag)
+            yield return new SmartMoreRow($"...and {picks.Count - MaxFilesUnderTag:N0} more files. Its tick above covers them all.");
+    }
+
+    /// <summary>Opens or closes a tag in place, showing the files that would get it.</summary>
+    public void ToggleTag(SmartTagRow r)
+    {
+        var at = Rows.IndexOf(r);
+        r.IsOpen = !r.IsOpen;
+        if (at < 0) return;
+        if (r.IsOpen) { int i = at + 1; foreach (var x in TagChildren(r)) Rows.Insert(i++, x); }
+        else while (at + 1 < Rows.Count && Rows[at + 1] is not SmartTagRow) Rows.RemoveAt(at + 1);
     }
 
     private static IEnumerable<object> Children(SmartFileRow f) =>
@@ -378,7 +411,7 @@ public partial class SmartTagsViewModel : DialogBase
             // Show it in By tag too, so it can be unticked there.
             var old = _addedRows.GetValueOrDefault(tag);
             if (old != null) _tagRows.Remove(old);
-            var tagRow = new SmartTagRow(tag, (old?.Picks ?? new()).Append(p).ToList());
+            var tagRow = new SmartTagRow(tag, (old?.Picks ?? new()).Append(p).ToList(), ToggleTag) { IsOpen = old?.IsOpen ?? false };
             _addedRows[tag] = tagRow;
             _tagRows.Add(tagRow);
         }

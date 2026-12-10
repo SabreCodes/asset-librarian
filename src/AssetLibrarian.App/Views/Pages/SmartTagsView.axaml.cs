@@ -15,5 +15,10 @@ public partial class SmartTagsView : UserControl
             if (e.Source is CheckBox or Button) return;
             if (RightClick.ItemAt(e.Source as Visual, FileList).Item is SmartFileRow f && DataContext is SmartTagsViewModel vm) vm.ToggleFile(f);
         };
+        TagList.DoubleTapped += (_, e) =>
+        {
+            if (e.Source is CheckBox or Button) return;
+            if (RightClick.ItemAt(e.Source as Visual, TagList).Item is SmartTagRow t && DataContext is SmartTagsViewModel vm) vm.ToggleTag(t);
+        };
     }
 }

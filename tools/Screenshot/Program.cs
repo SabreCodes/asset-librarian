@@ -137,11 +137,24 @@ if (args[0] == "smarttags")
         Console.WriteLine($"by file: {stv.FileRows.Count} rows, {first.Name}: {first.TagsText}; chosen {sm.Count} smart + {own.Count} own");
         stv.View = "By tag";
         Pump(600);
-        var part = stv.Rows.FirstOrDefault(r => r.Include == null);
+        var part = stv.Rows.OfType<SmartTagRow>().FirstOrDefault(r => r.Include == null);
         foreach (var cb in tw.GetVisualDescendants().OfType<Avalonia.Controls.ComboBox>().Where(c => c.IsEffectivelyVisible)) Console.WriteLine($"  combo sel={cb.SelectedItem} idx={cb.SelectedIndex} n={cb.ItemCount}");
-        Console.WriteLine("added tag in By tag: " + string.Join(", ", stv.Rows.Where(r => r.Tag.StartsWith("Mine")).Select(r => $"{r.Tag} {r.Files} {r.Why}")));
-        Console.WriteLine($"by tag: {stv.Rows.Count} tags, A to Z first: {stv.Rows.FirstOrDefault()?.Tag}; part-ticked: {part?.Tag}");
+        Console.WriteLine("added tag in By tag: " + string.Join(", ", stv.Rows.OfType<SmartTagRow>().Where(r => r.Tag.StartsWith("Mine")).Select(r => $"{r.Tag} {r.Files} {r.Why}")));
+        Console.WriteLine($"by tag: {stv.Rows.Count} tags, A to Z first: {stv.Rows.OfType<SmartTagRow>().FirstOrDefault()?.Tag}; part-ticked: {part?.Tag}");
         Save(tw, Path.Combine(args[2], "2c-by-tag.png"));
+        // Open a tag: its files, each with its own tick. Untick one file there; By file shows the same.
+        var opened = stv.Rows.OfType<SmartTagRow>().First(r => r.Picks.Count > 1);
+        stv.ToggleTag(opened);
+        var firstFile = stv.Rows.OfType<SmartPick>().First();
+        firstFile.Include = false;
+        Pump(600);
+        Console.WriteLine($"opened tag {opened.Tag}: {stv.Rows.OfType<SmartPick>().Count()} file rows ({string.Join(", ", stv.Rows.OfType<SmartPick>().Take(4).Select(p => p.File.Name))}); " +
+                          $"tag tick now {(opened.Include == null ? "part" : opened.Include.ToString())}; {firstFile.File.Name} in By file: {firstFile.File.TagsText}");
+        Save(tw, Path.Combine(args[2], "2d-by-tag-open.png"));
+        stv.ToggleTag(opened);
+        Console.WriteLine($"closed again: {stv.Rows.OfType<SmartPick>().Count()} file rows");
+        stv.ToggleTag(opened);
+        firstFile.Include = true;
         stv.View = "By file";
         Pump(300);
     }
