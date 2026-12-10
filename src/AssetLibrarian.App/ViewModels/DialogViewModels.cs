@@ -196,6 +196,7 @@ public partial class SettingsViewModel : DialogBase
         var found = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(s.BlenderPath);
         _blenderState = found != null ? $"Using {found}" : "Blender not found. Install it from blender.org, or paste the path to blender.exe.";
         _tokenState = s.GetToken() != null ? "A token is saved (encrypted for your Windows account)." : "No token saved yet.";
+        ShowTokenExpiry();
         _themeChoice = Services.ThemeService.ThemeLabel(s.Theme);
         _accentChoice = AccentChoices.Contains(s.Accent) ? s.Accent : "Windows";
         _aiProviderChoice = s.AiProvider == AiProviders.Anthropic ? AiAnthropic : s.AiProvider == AiProviders.OpenAiCompatible ? AiOpenAi : AiNone;
@@ -261,6 +262,27 @@ public partial class SettingsViewModel : DialogBase
     [ObservableProperty] private string _exportBase;
     [ObservableProperty] private string _tokenState;
     [ObservableProperty] private string _testResult = "";
+    /// <summary>When the saved token expires, as GitHub last reported it.</summary>
+    [ObservableProperty] private string _tokenExpiryText = "";
+    /// <summary>True when the token has expired or runs out within a week (shown in red).</summary>
+    [ObservableProperty] private bool _tokenExpiryWarning;
+    [ObservableProperty] private bool _hasSavedToken;
+
+    private void ShowTokenExpiry()
+    {
+        var s = _main.Settings;
+        HasSavedToken = s.GitHubTokenProtected != null;
+        var now = DateTimeOffset.Now;
+        TokenExpiryText = HasSavedToken ? TokenExpiry.Describe(s.GitHubTokenHealth, s.GitHubTokenExpires, now) : "";
+        TokenExpiryWarning = HasSavedToken && TokenExpiry.NeedsAttention(s.GitHubTokenHealth, s.GitHubTokenExpires, now);
+    }
+
+    [RelayCommand]
+    private void OpenTokenList()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(MainViewModel.TokenListUrl) { UseShellExecute = true }); }
+        catch (Exception e) { TestResult = "Couldn't open the browser: " + e.Message; }
+    }
     [ObservableProperty] private string _blenderPath;
     [ObservableProperty] private string _blenderState;
 
@@ -272,7 +294,16 @@ public partial class SettingsViewModel : DialogBase
         TestResult = "Checking...";
         try
         {
-            var (login, problem) = await new GitHubSync("", "", Branch, token).WhoAmIAsync();
+            var check = await new GitHubSync("", "", Branch, token).CheckTokenAsync();
+            var (login, problem) = (check.Login, check.Problem);
+            var expiry = TokenExpiry.Describe(check.Health, check.Expires, DateTimeOffset.Now);
+            if (NewToken.Trim().Length == 0)
+            {
+                // Testing the saved token: keep what GitHub said so the expiry line and warnings are current.
+                _main.Settings.RecordTokenStatus(check.Health, check.Expires);
+                _main.Settings.Save();
+                ShowTokenExpiry();
+            }
             if (problem != null) { TestResult = problem; return; }
             if (Owner.Trim().Length == 0 && login != null) Owner = login;
             // Every repo the catalogue would go to: the master repo (optional) and each project's own repo.
@@ -282,10 +313,10 @@ public partial class SettingsViewModel : DialogBase
                 if (AssetLibrarian.Core.Sync.CatalogueTargets.Split(p.CatalogueRepo) is { } r && !repos.Contains(r)) repos.Add(r);
             if (repos.Count == 0)
             {
-                TestResult = $"The token works (account {login}). No repos to upload to yet: add a master repo here, or a repo for a project on the Projects page.";
+                TestResult = $"The token works (account {login}). {expiry} No repos to upload to yet: add a master repo here, or a repo for a project on the Projects page.";
                 return;
             }
-            var lines = new List<string>();
+            var lines = new List<string> { $"The token works (account {login}). {expiry}" };
             foreach (var (o, r) in repos)
                 lines.Add($"{o}/{r}: " + (await new GitHubSync(o, r, Branch, token).CheckAsync() ?? "OK, the token can write to it."));
             TestResult = string.Join("\n", lines);
@@ -315,11 +346,14 @@ public partial class SettingsViewModel : DialogBase
         s.GitHubOwner = Owner.Trim(); s.GitHubRepo = Repo.Trim(); s.GitHubBranch = Branch.Trim();
         s.AutoSyncAfterScan = AutoSync; s.UnityExportBase = ExportBase.Trim().TrimEnd('/');
         s.BlenderPath = BlenderPath.Trim().Trim('"') is { Length: > 0 } bp ? bp : null;
-        if (NewToken.Length > 0) s.SetToken(NewToken);
+        var newToken = NewToken.Trim().Length > 0;
+        if (newToken) s.SetToken(NewToken);
         s.AiProvider = AiProviderId; s.AiEndpoint = AiEndpoint.Trim(); s.AiModel = AiModel.Trim();
         if (NewAiKey.Trim().Length > 0) s.AiKeyProtected = AppSettings.Protect(NewAiKey);
         s.Save();
         _main.RefreshSmartTagCard();
+        // Learn the new token's expiry date in the background (warns if it's already close).
+        if (newToken) _ = _main.CheckTokenAsync();
         Close();
     }
 
@@ -364,5 +398,6 @@ public partial class SettingsViewModel : DialogBase
         _main.Settings.SetToken(null);
         _main.Settings.Save();
         TokenState = "Token removed.";
+        ShowTokenExpiry();
     }
 }
