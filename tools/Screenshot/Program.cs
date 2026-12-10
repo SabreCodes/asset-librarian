@@ -330,6 +330,66 @@ if (args[0] == "askscan")
     return 0;
 }
 
+// "sourcepacks <library> <outDir> <pack name>": scans, opens the pack from the Packs page (the page it lands on, with
+// its first file previewed), then the Source page for that pack.
+if (args[0] == "sourcepacks")
+{
+    var prev = AssetLibrarian.Core.Model.CatalogueStore.Load(new AssetLibrarian.Core.Model.LibraryPaths(args[1]));
+    var scanned = new AssetLibrarian.Core.Scanning.Scanner(args[1]).Scan(prev);
+    AssetLibrarian.Core.Model.CatalogueStore.Save(new AssetLibrarian.Core.Model.LibraryPaths(args[1]), scanned);
+    var qvm = new MainViewModel();
+    if (File.Exists("/usr/bin/blender")) qvm.Settings.BlenderPath = "/usr/bin/blender"; // the Linux box this runs on
+    var qw = new MainWindow { DataContext = qvm, Width = 1500, Height = 900 };
+    qw.Show();
+    qvm.OpenLibrary(args[1]);
+    Pump(500);
+    qw.Navigate("packs");
+    Pump(2500);
+    Save(qw, Path.Combine(args[2], "1-packs.png"));
+    Console.WriteLine("packs: " + string.Join(" | ", qvm.PackCards.Select(c => $"{c.Name} ({c.LicenceText}, {c.Vendor})")));
+    var card = qvm.PackCards.FirstOrDefault(c => c.Name == args[3]);
+    if (card != null)
+    {
+        card.OpenCommand!.Execute(null);
+        Pump(6000);
+        Console.WriteLine($"opened {card.Name}: source page={qvm.SourceMode} items={qvm.Assets.Count} current={qvm.Current?.Record.Name ?? "none"}");
+        Save(qw, Path.Combine(args[2], "2-opened-pack.png"));
+        qw.Navigate("source");
+        Pump(500);
+        var blend = qvm.Assets.FirstOrDefault(a => a.Record.Extension == ".blend");
+        Console.WriteLine("source page packs: " + string.Join(" | ", qvm.Packs.Select(p => p.Label)) + $" · items={qvm.Assets.Count}");
+        if (blend != null) { qw.SelectAssets(new HashSet<string> { blend.Record.Id }, false); Pump(20000); }
+        Console.WriteLine("details: " + qvm.Details.Replace("\n", " / "));
+        Save(qw, Path.Combine(args[2], "3-source-blend.png"));
+        qw.Navigate("library");
+        Pump(500);
+        Console.WriteLine("library page packs: " + string.Join(" | ", qvm.Packs.Select(p => p.Label)));
+    }
+    return 0;
+}
+
+// "blendimport <library> <blend> <outDir>": the import review for a .blend as the grouping screen leaves it
+// (made up here, Blender isn't needed): the "Original .blend (source file)" choice.
+if (args[0] == "blendimport")
+{
+    var bvm2 = new MainViewModel();
+    var bw2 = new MainWindow { DataContext = bvm2, Width = 1500, Height = 900 };
+    bw2.Show();
+    bvm2.OpenLibrary(args[1]);
+    Pump(300);
+    var work = Path.Combine(Path.GetTempPath(), "shot-blend-" + Guid.NewGuid().ToString("N")[..6]);
+    Directory.CreateDirectory(Path.Combine(work, "export"));
+    File.WriteAllText(Path.Combine(work, "export", "Scroll.fbx"), "fbx");
+    var a = new AssetLibrarian.Core.Blender.BlendAnalysis { File = Path.GetFileName(args[2]), Folder = work };
+    var pr = AssetLibrarian.Core.Blender.BlendPack.BuildReview(args[2], a, new List<AssetLibrarian.Core.Blender.BlendGroup> { new() { Name = "Scroll", Parts = { "Plane" } } },
+        new() { ["Scroll"] = "Scroll.fbx" }, Path.Combine(work, "export"), Path.Combine(work, "Scrolls.zip"));
+    var review = new ImportReviewViewModel(bvm2, new List<(string, Func<AssetLibrarian.Core.Import.PackReview>)> { (Path.GetFileName(args[2]), () => pr) });
+    _ = bw2.ShowImportReview(review);
+    Pump(2000);
+    Save(bw2, Path.Combine(args[3], "blend-import.png"));
+    return 0;
+}
+
 // "setup <outDir> <main library> <new library>": the setup page with a library just added and "Import" picked:
 // the "Import into" choice suggests the new library.
 if (args[0] == "setup")

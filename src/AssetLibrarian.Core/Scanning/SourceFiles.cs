@@ -12,6 +12,35 @@ namespace AssetLibrarian.Core.Scanning;
 /// </summary>
 public static partial class SourceFiles
 {
+    /// <summary>Like <see cref="IsSource(AssetRecord)"/>, and every file of a pack marked as all source files
+    /// (<paramref name="sourcePacks"/>: keys of packs whose <see cref="PackInfo.IsSourceOnly"/> is set), apart from Unity packages.</summary>
+    public static bool IsSource(AssetRecord a, IReadOnlySet<string>? sourcePacks) =>
+        IsSource(a) || (sourcePacks != null && sourcePacks.Contains(a.PackKey) && Classifier.Classify(a.Path) != AssetKind.UnityPackage);
+
+    /// <summary>Keys of the packs whose files are all source files.</summary>
+    public static HashSet<string> SourcePackKeys(Catalogue cat) =>
+        cat.Packs.Where(p => p.IsSourceOnly).Select(p => p.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Guesses which packs are all source files: a pack imported from a source-files download ("POLYGON_Generic_SourceFiles.zip")
+    /// or whose own name says so, as long as it has no Unity package. Your own choice (<see cref="PackInfo.SourceOnly"/>) always wins.
+    /// </summary>
+    public static void MarkSourcePacks(Catalogue cat)
+    {
+        var fromImport = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var ip in cat.Imported.Where(i => IsSourceFilesName(System.IO.Path.GetFileNameWithoutExtension(i.SourceName))))
+            foreach (var f in ip.Files) fromImport.Add(f);
+        var byPack = cat.Assets.Where(a => !a.IsInContainer).GroupBy(a => a.PackKey, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+        foreach (var p in cat.Packs)
+        {
+            var files = byPack.GetValueOrDefault(p.Key) ?? new();
+            bool package = files.Any(a => a.Kind == AssetKind.UnityPackage);
+            p.SourceOnlyGuess = !package && files.Count > 0
+                && (files.Any(a => fromImport.Contains(a.Path)) || IsSourceFilesName(p.Key.Split('/')[^1]));
+        }
+    }
+
     public static bool IsSource(AssetRecord a)
     {
         if (a.Kind == AssetKind.SourceArt) return true;
@@ -31,12 +60,30 @@ public static partial class SourceFiles
             if (IsSourceFolderName(parts[i])) return true;
         // A Synty-style "X_SourceFiles.zip" (or .rar/.7z) next to the pack's other files.
         var last = parts[^1];
-        return lastIsFile && Classifier.Classify(last) == AssetKind.Archive && SourceFilesName().IsMatch(System.IO.Path.GetFileNameWithoutExtension(last));
+        return lastIsFile && Classifier.Classify(last) == AssetKind.Archive && IsSourceFilesName(System.IO.Path.GetFileNameWithoutExtension(last));
     }
 
     public static bool IsSourceFolderName(string name) =>
-        name.Equals("_Source", StringComparison.OrdinalIgnoreCase) || name.Equals("Source", StringComparison.OrdinalIgnoreCase)
-        || SourceFilesName().IsMatch(name);
+        name.Trim().TrimStart('_').ToLowerInvariant() is "source" or "sources" || IsSourceFilesName(name);
+
+    /// <summary>"SourceFiles", "Source_Files", "POLYGON_Generic_SourceFiles_v2", "SOURCE FILES"... but not "ResourceFiles".</summary>
+    public static bool IsSourceFilesName(string name)
+    {
+        var words = Words(name);
+        for (int i = 0; i < words.Count; i++)
+        {
+            if (words[i] is "sourcefiles" or "sourcefile") return true;
+            if (words[i] == "source" && i + 1 < words.Count && words[i + 1] is "files" or "file") return true;
+        }
+        return false;
+    }
+
+    /// <summary>True when the name has the word "Source" or "Sources" in it, or says source files ("Adult_Face_Plates_Source.zip").</summary>
+    public static bool HasSourceWord(string name) => IsSourceFilesName(name) || Words(name).Any(w => w is "source" or "sources");
+
+    /// <summary>Words of a file or folder name, lower case: split on spaces, _ - . and camel case ("GenericSourceFiles" is generic, source, files).</summary>
+    internal static List<string> Words(string name) =>
+        WordPattern().Matches(name).Select(m => m.Value.ToLowerInvariant()).ToList();
 
     /// <summary>The .blend files that "Split all .blends" moved into _Blend Sources. The scanner leaves that folder out
     /// (so tidy-up, duplicates and exports never touch them); the Source page lists them from here. Each one's pack is
@@ -85,6 +132,6 @@ public static partial class SourceFiles
         return list;
     }
 
-    [GeneratedRegex(@"source[ _-]?files?$", RegexOptions.IgnoreCase)]
-    private static partial Regex SourceFilesName();
+    [GeneratedRegex(@"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")]
+    private static partial Regex WordPattern();
 }
