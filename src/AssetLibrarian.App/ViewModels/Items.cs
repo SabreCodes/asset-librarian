@@ -22,7 +22,7 @@ public partial class AssetItem : ObservableObject
     public LibraryView? View { get; }
     /// <summary>Its group (base asset + related files), if it is a base asset.</summary>
     public AssetGroup? Group { get; }
-    public string RelatedBadge => Group is { RelatedIds.Count: > 0 } g ? $"+{g.RelatedIds.Count + (g.Variants?.Sum(v => v.TextureIds.Count) ?? 0)} related" : "";
+    public string RelatedBadge => RelatedIds.Count > 0 ? $"+{RelatedIds.Count} related" : "";
     /// <summary>"3 variations · 16 colours": shows at a glance that the asset has options.</summary>
     public string VariantBadge
     {
@@ -58,16 +58,24 @@ public partial class AssetItem : ObservableObject
     [ObservableProperty] private Bitmap? _thumbnail;
     public bool ThumbnailRequested { get; set; }
 
-    // ---------- Packages that open in the list ----------
-    /// <summary>0 for a file or package, 1 for a file shown inside an opened package.</summary>
+    // ---------- Rows that open in the list ----------
+    /// <summary>0 for a top-level row, 1 for a file inside an opened package, 2 for a texture under a model in a package.</summary>
     public int Depth { get; init; }
     public Avalonia.Thickness Indent => new(Depth * 26, 0, 0, 0);
     /// <summary>For a package: the files inside it that passed the filters (shown when it's open).</summary>
     public IReadOnlyList<AssetRecord>? Kids { get; init; }
-    public bool CanOpen => Kids is { Count: > 0 };
+    /// <summary>True for a package or archive (it opens to show its files, not its textures).</summary>
+    public bool IsPackage => Kids != null;
+    /// <summary>Ids of what a model needs (textures, materials), shown under it when it's opened.</summary>
+    public IReadOnlyList<string> RelatedIds => _relatedIds ??= Group == null ? Array.Empty<string>()
+        : Group.RelatedIds.Concat(Group.Variants?.SelectMany(v => v.TextureIds) ?? Enumerable.Empty<string>())
+               .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    private IReadOnlyList<string>? _relatedIds;
+    public bool CanOpen => IsPackage ? Kids!.Count > 0 : RelatedIds.Count > 0;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(Chevron))] private bool _isOpen;
     public string Chevron => IsOpen ? "▾" : "▸";
-    public string InsideText => CanOpen ? $"{Kids!.Count:N0} inside" : "";
+    public string InsideText => IsPackage && Kids!.Count > 0 ? $"{Kids.Count:N0} inside" : "";
+    public string OpenTip => IsPackage ? "Show or hide the files inside this package" : "Show or hide the textures and materials it uses";
 }
 
 public partial class PackItem : ObservableObject
@@ -157,8 +165,23 @@ public sealed class LibraryView
         foreach (var a in BlendSources) PacksWithSource.Add(a.PackKey);
     }
 
+    /// <summary>Catalogue files by id, made when first needed (opening a model's textures in the list).</summary>
+    public AssetRecord? ById(string id)
+    {
+        if (Catalogue == null) return null;
+        if (_byId == null || _byIdOf != Catalogue)
+        {
+            _byIdOf = Catalogue;
+            _byId = Catalogue.Assets.GroupBy(a => a.Id, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        }
+        return _byId.GetValueOrDefault(id);
+    }
+    private Dictionary<string, AssetRecord>? _byId;
+    private Catalogue? _byIdOf;
+
     public void Rebuild()
     {
+        _byId = null;
         try { BlendSources = Directory.Exists(Paths.Root) ? AssetLibrarian.Core.Scanning.SourceFiles.ListBlendSources(Paths) : new(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { BlendSources = new(); }
         RefreshSourceKeys();

@@ -309,6 +309,46 @@ if (args[0] == "nesting")
     return 0;
 }
 
+// "nesting2 <library> <outDir>": Models only on: every package opens (sounds and images too), models open to their
+// textures (also inside a package), one package sorted its own way from the right-click menu.
+if (args[0] == "nesting2")
+{
+    var nvm = new MainViewModel();
+    var nw = new MainWindow { DataContext = nvm, Width = 1500, Height = 900 };
+    nw.Show();
+    nvm.OpenLibrary(args[1]);
+    nvm.BaseAssetsOnly = true;
+    Pump(600);
+    void Dump(string label) => Console.WriteLine(label + ":\n  " + string.Join("\n  ", nvm.Assets.Select(a => new string(' ', a.Depth * 2) + (a.CanOpen ? a.Chevron + " " : "  ") + a.Name + (a.InsideText.Length > 0 ? "  (" + a.InsideText + ")" : ""))) + "\n  [" + nvm.ResultCount + "]");
+    Dump("closed");
+    foreach (var name in new[] { "Rain_Extras.zip", "Props_Extra.zip" }) nvm.ToggleOpen(nvm.Assets.First(a => a.Name == name));
+    Pump(300);
+    var barrel = nvm.Assets.First(a => a.Name == "barrel.obj" && a.Depth == 1);
+    nvm.ToggleOpen(barrel);
+    Pump(300);
+    Dump("packages and barrel.obj opened");
+    Save(nw, Path.Combine(args[2], "nest-5-all-packages.png"));
+    // The right-click menu of a package, then its Sort what's inside > Size.
+    var lpage = nw.GetVisualDescendants().OfType<AssetLibrarian.App.Views.Pages.LibraryPage>().First();
+    var list = Avalonia.Controls.NameScopeExtensions.Find<Avalonia.Controls.ListBox>(lpage, "AssetList")!;
+    var rain = nvm.Assets.First(a => a.Name == "Rain_Extras.zip");
+    var menu = lpage.MenuFor(list, rain);
+    Console.WriteLine("menu: " + string.Join(" | ", menu.Select(m => m == null ? "---" : m.Header + (m.Children != null ? " ▸ [" + string.Join(", ", m.Children.Select(c => c?.Header.Trim() ?? "---")) + "]" : ""))));
+    nvm.SetSortInside(rain, AssetLibrarian.Core.Organising.FileSort.Largest);
+    Pump(300);
+    Dump("Rain_Extras sorted by size, list still A to Z");
+    var menu2 = lpage.MenuFor(list, nvm.Assets.First(a => a.Name == "Rain_Extras.zip"));
+    Console.WriteLine("sort menu now: " + string.Join(", ", menu2.First(m => m?.Header.Contains("Sort") == true)!.Children!.Select(c => c?.Header.Trim() ?? "---")));
+    // A rebuild of the list (search cleared) keeps what was open.
+    nvm.SearchText = "x"; nvm.SearchText = "";
+    Pump(300);
+    Dump("after the list was rebuilt");
+    Save(nw, Path.Combine(args[2], "nest-6-sorted-inside.png"));
+    var m3 = lpage.MenuFor(list, nvm.Assets.First(a => a.Name == "barrel.obj"));
+    Console.WriteLine("model menu: " + string.Join(" | ", m3.Where(m => m != null).Select(m => m!.Header)));
+    return 0;
+}
+
 // "askscan <library> <outDir> [other libraries]": an unscanned library and the import button: the "scan first" pop-up.
 // With other libraries in the list it offers "Scan this library" and "Scan all libraries".
 if (args[0] == "askscan")
