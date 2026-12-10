@@ -74,9 +74,10 @@ public sealed class NaturalOrder : IComparer<string>
                 int si = i, sj = j;
                 while (i < a.Length && char.IsDigit(a[i])) i++;
                 while (j < b.Length && char.IsDigit(b[j])) j++;
-                var na = a[si..i].TrimStart('0'); var nb = b[sj..j].TrimStart('0');
+                // Spans, not substrings: sorting a big library compares names hundreds of thousands of times.
+                var na = a.AsSpan(si, i - si).TrimStart('0'); var nb = b.AsSpan(sj, j - sj).TrimStart('0');
                 if (na.Length != nb.Length) return na.Length.CompareTo(nb.Length);
-                int c = string.CompareOrdinal(na, nb);
+                int c = na.SequenceCompareTo(nb);
                 if (c != 0) return c;
                 if (i - si != j - sj) return (i - si).CompareTo(j - sj); // "01" after "1"
             }

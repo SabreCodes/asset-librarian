@@ -64,11 +64,14 @@ public static partial class SourceFiles
     }
 
     public static bool IsSourceFolderName(string name) =>
-        name.Trim().TrimStart('_').ToLowerInvariant() is "source" or "sources" || IsSourceFilesName(name);
+        // Every match has "source" in it: checking that first skips the word split for nearly every folder (it runs per file).
+        name.Contains("source", StringComparison.OrdinalIgnoreCase)
+        && (name.Trim().TrimStart('_').ToLowerInvariant() is "source" or "sources" || IsSourceFilesName(name));
 
     /// <summary>"SourceFiles", "Source_Files", "POLYGON_Generic_SourceFiles_v2", "SOURCE FILES"... but not "ResourceFiles".</summary>
     public static bool IsSourceFilesName(string name)
     {
+        if (!name.Contains("source", StringComparison.OrdinalIgnoreCase)) return false;
         var words = Words(name);
         for (int i = 0; i < words.Count; i++)
         {

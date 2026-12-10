@@ -36,7 +36,15 @@
             </Flyout>
           </DropDownButton.Flyout>
         </DropDownButton>
-        <TextBox Width="280" Watermark="🔍  Search names, folders and tags" Text="{Binding SearchText}" />
+        <TextBox Width="280" Watermark="🔍  Search names, folders and tags" Text="{Binding SearchText}">
+          <!-- Only shows when a search takes a moment (big libraries): quick ones don't flicker. -->
+          <TextBox.InnerRightContent>
+            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,8,0" VerticalAlignment="Center" IsVisible="{Binding IsSearching}">
+              <ProgressBar IsIndeterminate="True" Width="36" MinWidth="36" VerticalAlignment="Center" />
+              <TextBlock Text="Searching…" FontSize="11" Classes="dim" VerticalAlignment="Center" />
+            </StackPanel>
+          </TextBox.InnerRightContent>
+        </TextBox>
         <!-- Pack dropdown: filter, pick, and edit pack details -->
         <DropDownButton MinWidth="220" MaxWidth="320" ToolTip.Tip="Show one pack, or all of them">
           <DropDownButton.Content>
@@ -136,7 +144,7 @@
       <!-- Assets -->
       <Border Classes="card" Grid.Column="0" Padding="4">
         <Panel>
-          <ListBox x:Name="AssetList" ItemsSource="{Binding Assets}" SelectionMode="Multiple" IsVisible="{Binding !ShowTiles}" Background="Transparent">
+          <ListBox x:Name="AssetList" ItemsSource="{Binding ListItems}" SelectionMode="Multiple" IsVisible="{Binding !ShowTiles}" Background="Transparent">
             <ListBox.ItemTemplate>
               <DataTemplate>
                 <Grid ColumnDefinitions="Auto,24,30,*,90,80,180" Margin="0,-2">
@@ -161,7 +169,7 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <ListBox x:Name="TileList" ItemsSource="{Binding Assets}" SelectionMode="Multiple" IsVisible="{Binding ShowTiles}" Background="Transparent">
+          <ListBox x:Name="TileList" ItemsSource="{Binding TileItems}" SelectionMode="Multiple" IsVisible="{Binding ShowTiles}" Background="Transparent">
             <ListBox.ItemsPanel>
               <ItemsPanelTemplate>
                 <WrapPanel />
@@ -184,8 +192,11 @@
           </ListBox>
           <StackPanel IsVisible="{Binding !Assets.Count}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
             <TextBlock Text="📚" FontSize="48" HorizontalAlignment="Center" Opacity="0.6" />
-            <TextBlock Text="Nothing to show yet" Classes="h" HorizontalAlignment="Center" />
-            <TextBlock Text="Choose your library and click Scan, or clear the search and filters." Classes="dim" HorizontalAlignment="Center" />
+            <TextBlock Text="Nothing to show yet" Classes="h" HorizontalAlignment="Center" IsVisible="{Binding !IsOpeningLibrary}" />
+            <TextBlock Text="Choose your library and click Scan, or clear the search and filters." Classes="dim" HorizontalAlignment="Center" IsVisible="{Binding !IsOpeningLibrary}" />
+            <TextBlock Text="Opening your library…" Classes="h" HorizontalAlignment="Center" IsVisible="{Binding IsOpeningLibrary}" />
+            <ProgressBar IsIndeterminate="True" Width="200" HorizontalAlignment="Center" IsVisible="{Binding IsOpeningLibrary}" />
+            <TextBlock Text="A big library takes a few seconds to read." Classes="dim" HorizontalAlignment="Center" IsVisible="{Binding IsOpeningLibrary}" />
           </StackPanel>
         </Panel>
       </Border>

@@ -139,7 +139,19 @@ public sealed class LibraryView
     public HashSet<string> PacksWithSource { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> PacksWithLibraryFiles { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
 
-    public bool IsSource(AssetRecord a) => AssetLibrarian.Core.Scanning.SourceFiles.IsSource(a, SourcePacks);
+    /// <summary>Whether each file is a source file, worked out once (it splits the path into folder names, and the Library
+    /// asks for every file on every search). Kept with the path it was worked out for, so a moved file is checked again.
+    /// Safe to read from the background search.</summary>
+    private System.Collections.Concurrent.ConcurrentDictionary<AssetRecord, (string Path, string? Inner, bool Source)> _isSource = new(ReferenceEqualityComparer.Instance);
+
+    public bool IsSource(AssetRecord a)
+    {
+        var path = a.Path; var inner = a.InnerPath;
+        if (_isSource.TryGetValue(a, out var c) && ReferenceEquals(c.Path, path) && ReferenceEquals(c.Inner, inner)) return c.Source;
+        var src = AssetLibrarian.Core.Scanning.SourceFiles.IsSource(a, SourcePacks);
+        _isSource[a] = (path, inner, src);
+        return src;
+    }
 
     /// <summary>Works out which packs are source-only and which packs each page can show. Call after a pack's "all source files" choice changes.</summary>
     public void RefreshSourceKeys()
@@ -149,6 +161,7 @@ public sealed class LibraryView
         if (Catalogue == null) { SourcePacks = new(StringComparer.OrdinalIgnoreCase); return; }
         AssetLibrarian.Core.Scanning.SourceFiles.MarkSourcePacks(Catalogue); // also for catalogues saved before the guess existed
         SourcePacks = AssetLibrarian.Core.Scanning.SourceFiles.SourcePackKeys(Catalogue);
+        _isSource = new(ReferenceEqualityComparer.Instance); // a pack's "all source files" choice may have changed
         foreach (var a in Catalogue.Assets)
         {
             if (AssetLibrarian.Core.Scanning.PackDetector.InQuarantine(a.Path)) continue;

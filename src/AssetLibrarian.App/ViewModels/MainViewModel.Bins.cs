@@ -101,7 +101,7 @@ public partial class MainViewModel
                 Status = $"Put back {n} file(s) into the project and linked the assets again." + (problems.Count > 0 ? $" {problems.Count} left in _ToDelete: {problems[0]}" : "");
             }
         });
-        RefreshPacks(); ApplyFilter(); RefreshBins();
+        RefreshPacks(filter: false); ApplyFilter(); RefreshBins();
     }
 
     private void AskPurge(BinItem b)

@@ -80,10 +80,41 @@ public static class PackageTree
             var key = keyOf(a);
             var kids = inside.GetValueOrDefault(key);
             var open = kids is { Count: > 0 } && (choice(key) ?? autoOpen.Contains(key));
-            var sorted = kids == null ? null : ListSorting.Sort(kids, sort, packName).ToList();
+            // Closed packages sort their files only when opened: a big library has many packages with thousands inside.
+            var sorted = kids == null ? null : new SortedOnDemand(kids, sort, packName);
             rows.Add(new PackageRow(a, 0, kids?.Count ?? 0, open) { Kids = sorted });
             if (open) rows.AddRange(sorted!.Select(k => new PackageRow(k, 1, 0, false)));
         }
         return rows;
     }
+}
+
+/// <summary>A list that sorts itself the first time its items are read (its count is known straight away).</summary>
+public sealed class SortedOnDemand : IReadOnlyList<AssetRecord>
+{
+    private readonly List<AssetRecord> _items;
+    private readonly FileSort _sort;
+    private readonly Func<AssetRecord, string>? _packName;
+    private List<AssetRecord>? _sorted;
+
+    public SortedOnDemand(List<AssetRecord> items, FileSort sort, Func<AssetRecord, string>? packName)
+    {
+        _items = items; _sort = sort; _packName = packName;
+    }
+
+    private List<AssetRecord> Sorted
+    {
+        get
+        {
+            if (_sorted != null) return _sorted;
+            var s = ListSorting.Sort(_items, _sort, _packName).ToList();
+            Interlocked.CompareExchange(ref _sorted, s, null);
+            return _sorted!;
+        }
+    }
+
+    public int Count => _items.Count;
+    public AssetRecord this[int index] => Sorted[index];
+    public IEnumerator<AssetRecord> GetEnumerator() => Sorted.GetEnumerator();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }

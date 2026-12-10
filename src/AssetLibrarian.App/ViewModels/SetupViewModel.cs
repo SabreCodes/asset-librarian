@@ -262,7 +262,7 @@ public partial class SetupViewModel : DialogBase
             s.UnityProject = s.Projects.FirstOrDefault()?.UnityPath;
         s.SetupDone = true;
         s.Save();
-        _main.FinishSetup(NextImport ? "import" : NextScan ? "scan" : "browse", NextImport ? (ImportInto ?? mainLib).Root : null);
+        _ = _main.FinishSetup(NextImport ? "import" : NextScan ? "scan" : "browse", NextImport ? (ImportInto ?? mainLib).Root : null);
         if (NewToken.Trim().Length > 0) _ = _main.CheckTokenAsync();
         Close();
     }
