@@ -36,14 +36,23 @@ public static class BitmapHelper
 
     private static Bitmap LoadFullSize(string path)
     {
+        // Size from the file header first, so an oversized image is decoded straight at the capped size.
+        var size = ImageSize.Read(path);
+        if (size is { } sz && (sz.Width > MaxTextureSize || sz.Height > MaxTextureSize))
+        {
+            int width = sz.Width >= sz.Height ? MaxTextureSize : Math.Max(1, (int)((long)sz.Width * MaxTextureSize / sz.Height));
+            using var fs = File.OpenRead(path);
+            return Bitmap.DecodeToWidth(fs, width, BitmapInterpolationMode.None);
+        }
         Bitmap bmp;
         using (var fs = File.OpenRead(path)) bmp = new Bitmap(fs);
-        if (bmp.PixelSize.Width <= MaxTextureSize && bmp.PixelSize.Height <= MaxTextureSize) return bmp;
-        int width = bmp.PixelSize.Width >= bmp.PixelSize.Height ? MaxTextureSize
+        if (size != null || bmp.PixelSize.Width <= MaxTextureSize && bmp.PixelSize.Height <= MaxTextureSize) return bmp;
+        // A format whose header isn't read here (WebP, BMP, GIF) and turned out too big: shrink it.
+        int w = bmp.PixelSize.Width >= bmp.PixelSize.Height ? MaxTextureSize
             : Math.Max(1, (int)((long)bmp.PixelSize.Width * MaxTextureSize / bmp.PixelSize.Height));
         bmp.Dispose();
         using var again = File.OpenRead(path);
-        return Bitmap.DecodeToWidth(again, width, BitmapInterpolationMode.None);
+        return Bitmap.DecodeToWidth(again, w, BitmapInterpolationMode.None);
     }
 
     /// <summary>Image file to raw pixels, for texturing model previews.</summary>

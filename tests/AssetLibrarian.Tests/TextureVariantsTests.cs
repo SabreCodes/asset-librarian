@@ -59,3 +59,25 @@ public class TextureVariantsTests
         Assert.False(TextureVariants.PlainColourOnly(textured));
     }
 }
+
+public class ImageSizeTests
+{
+    [Fact]
+    public void Reads_png_size_from_the_header()
+    {
+        var png = new byte[] { 0x89, (byte)'P', (byte)'N', (byte)'G', 13, 10, 26, 10, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R',
+            0, 0, 0x20, 0, 0, 0, 0x10, 0, 8, 6, 0, 0, 0 };
+        Assert.Equal((8192, 4096), ImageSize.Read(new MemoryStream(png)));
+    }
+
+    [Fact]
+    public void Reads_jpeg_size_from_the_frame_header()
+    {
+        var jpg = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 16, (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0,
+            0xFF, 0xC0, 0, 17, 8, 0x08, 0x00, 0x10, 0x00, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+        Assert.Equal((4096, 2048), ImageSize.Read(new MemoryStream(jpg)));
+    }
+
+    [Fact]
+    public void Unknown_formats_give_no_size() => Assert.Null(ImageSize.Read(new MemoryStream(new byte[40])));
+}
