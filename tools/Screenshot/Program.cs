@@ -108,6 +108,28 @@ if (args[0] == "token")
     return 0;
 }
 
+// "licences <library> <outDir>": Tools > Duplicate licences: the check, then after keeping one copy of each.
+if (args[0] == "licences")
+{
+    var lvm = new MainViewModel();
+    var lw = new MainWindow { DataContext = lvm, Width = 1500, Height = 1000 };
+    lw.Show();
+    lvm.OpenLibrary(args[1]);
+    Pump(800);
+    lw.Navigate("tools");
+    Pump(800);
+    _ = lvm.PreviewLicenceFixCommand.ExecuteAsync(null);
+    Pump(2000);
+    // The card is near the end of the Tools page: scroll there.
+    foreach (var sv in lw.GetVisualDescendants().OfType<Avalonia.Controls.ScrollViewer>().Where(v => v.IsEffectivelyVisible).ToList()) sv.ScrollToEnd();
+    Pump(800);
+    Save(lw, Path.Combine(args[2], "1-check.png"));
+    _ = lvm.ApplyLicenceFixCommand.ExecuteAsync(null);
+    Pump(2000);
+    Save(lw, Path.Combine(args[2], "2-done.png"));
+    return 0;
+}
+
 if (args[0] == "smarttags")
 {
     var tvm = new MainViewModel();
