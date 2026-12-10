@@ -250,12 +250,14 @@ if (args[0] == "nesting")
     return 0;
 }
 
-// "askscan <library> <outDir>": an unscanned library and the import button: the "scan first" pop-up.
+// "askscan <library> <outDir> [other libraries]": an unscanned library and the import button: the "scan first" pop-up.
+// With other libraries in the list it offers "Scan this library" and "Scan all libraries".
 if (args[0] == "askscan")
 {
     var svm = new MainViewModel();
     var sw = new MainWindow { DataContext = svm, Width = 1500, Height = 900 };
     sw.Show();
+    foreach (var other in args.Skip(3)) svm.Settings.AddLibrary(other);
     svm.OpenLibrary(args[1]);
     sw.Navigate("import");
     Pump(500);
@@ -266,6 +268,28 @@ if (args[0] == "askscan")
     foreach (var l in Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(sw)?.Children ?? new Avalonia.Controls.Controls())
         foreach (var btn in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(l).OfType<Avalonia.Controls.Button>().Where(x => x.IsEffectivelyVisible))
             Console.WriteLine($"dialog button: {(btn.Content as Avalonia.Controls.TextBlock)?.Text ?? btn.Content}");
+    return 0;
+}
+
+// "setup <outDir> <main library> <new library>": the setup page with a library just added and "Import" picked:
+// the "Import into" choice suggests the new library.
+if (args[0] == "setup")
+{
+    var uvm = new MainViewModel();
+    var uw = new MainWindow { DataContext = uvm, Width = 1500, Height = 900 };
+    uw.Show();
+    uvm.OpenLibrary(args[2]);
+    var setup = new SetupViewModel(uvm);
+    typeof(SetupViewModel).GetMethod("AddLibraryRow", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(setup, new object[] { args[3] });
+    _ = uw.ShowSetup(setup);
+    Pump(800);
+    setup.NextScan = false; setup.NextImport = true; // as if the Import option was clicked
+    Pump(300);
+    var sv = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(uw).OfType<Avalonia.Controls.ScrollViewer>().FirstOrDefault(x => x.DataContext == setup);
+    sv?.ScrollToEnd();
+    Pump(800);
+    Save(uw, Path.Combine(args[1], "setup-import-into.png"));
+    Console.WriteLine($"import into: {setup.ImportInto?.Name} ({setup.ImportInto?.Root}), shown = {setup.ShowImportInto}");
     return 0;
 }
 
