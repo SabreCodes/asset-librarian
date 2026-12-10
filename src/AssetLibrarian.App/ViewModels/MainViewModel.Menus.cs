@@ -68,13 +68,20 @@ public partial class MainViewModel
         Reveal(Directory.Exists(guess) ? guess : b.Library.ToDeleteDir);
     }
 
-    /// <summary>Projects page: shows the linked asset in Library.</summary>
+    /// <summary>Projects page: shows the linked asset in Library, switching to the library it came from.</summary>
     public void ShowLinkInLibrary(LinkItem link)
     {
-        var view = _views.FirstOrDefault(v => v.Catalogue?.Assets.Any(a => a.Id == link.Link.AssetId) == true);
-        if (view == null) { Status = $"{link.Name} isn't in a library that's open (it may have been moved or deleted)."; return; }
-        if (SelectedLibrary?.Entry != null && SelectedLibrary.Entry != view.Entry)
-            SelectedLibrary = LibraryChoices.FirstOrDefault(c => c.Entry == view.Entry) ?? SelectedLibrary;
+        var root = link.Link.Library;
+        var choice = LibraryChoices.FirstOrDefault(c => c.Entry != null && AppSettings.SamePath(c.Entry.Root, root));
+        if (choice == null) { Status = $"{link.Name} comes from a library that isn't in your list any more ({root})."; return; }
+        // Show that library on its own: in "all libraries", two libraries can hold an asset with the same id.
+        if (SelectedLibrary != choice) SelectedLibrary = choice;
+        var view = _views.FirstOrDefault(v => AppSettings.SamePath(v.Paths.Root, root));
+        if (view?.Catalogue?.Assets.Any(a => a.Id == link.Link.AssetId) != true)
+        {
+            Status = $"{link.Name} isn't in {LibraryEntry.DefaultName(root)} any more (it may have been moved or deleted).";
+            return;
+        }
         Ui?.Navigate("library");
         Ui?.SelectAssets(new HashSet<string> { link.Link.AssetId }, revealMissing: true);
     }
