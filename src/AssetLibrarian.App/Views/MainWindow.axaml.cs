@@ -125,6 +125,26 @@ public partial class MainWindow : AppWindow, IUiHost
         return await dialog.ShowAsync(this) == ContentDialogResult.Primary;
     }
 
+    public async Task<int> Choose(string title, string message, string first, string? second, string close)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap, MaxWidth = 460 },
+            PrimaryButtonText = first,
+            SecondaryButtonText = second ?? "",
+            IsSecondaryButtonEnabled = second != null,
+            CloseButtonText = close,
+            DefaultButton = ContentDialogButton.Primary,
+        };
+        return await dialog.ShowAsync(this) switch
+        {
+            ContentDialogResult.Primary => 1,
+            ContentDialogResult.Secondary => 2,
+            _ => 0,
+        };
+    }
+
     // ---------- History (undo) ----------
 
     private async Task RefreshHistory()

@@ -6,6 +6,13 @@
     <!-- Windows 11 (WinUI) look: follows the Windows light/dark setting and accent colour unless changed in Settings. -->
     <sty:FluentAvaloniaTheme PreferSystemTheme="True" PreferUserAccentColor="True" />
 
+    <!-- Tooltips wait a moment before showing, every time (Avalonia's defaults are 0.4 s, and only 0.1 s right after
+         another tooltip closed), so a tip doesn't pop up while you're still moving to click. -->
+    <Style Selector=":is(Control)">
+      <Setter Property="ToolTip.ShowDelay" Value="800" />
+      <Setter Property="ToolTip.BetweenShowDelay" Value="0" />
+    </Style>
+
     <!-- Page title, section header, secondary text -->
     <Style Selector="TextBlock.title">
       <Setter Property="FontSize" Value="28" />
