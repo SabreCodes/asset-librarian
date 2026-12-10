@@ -57,13 +57,27 @@ public partial class OrganiseViewModel : DialogBase
         _main = main; _plan = plan; _apply = apply;
         Heading = heading ?? "Proposed tidy-up";
         Intro = intro ?? "Nothing has moved yet. Each pack goes to Domain / Vendor / Pack / type folder, the same layout Unity packs use. Untick anything you want left alone. Every move is logged and Undo puts it all back. Nothing is deleted.";
-        foreach (var m in plan.Moves) Moves.Add(new PlannedMoveItem(m));
+        foreach (var m in plan.Moves.OrderBy(m => m.From, AssetLibrarian.Core.Preview.NaturalOrder.Instance)) Moves.Add(new PlannedMoveItem(m));
         Skipped = string.Join('\n', plan.Skipped.Select(s => $"{s.Path}: {s.Reason}"));
         Archives = plan.ArchivesToExtract;
         Summary = $"{plan.Moves.Count:N0} files would move. {plan.Skipped.Count} left where they are. {plan.ArchivesToExtract.Count} zip(s) not extracted yet.";
     }
 
     public ObservableCollection<PlannedMoveItem> Moves { get; } = new();
+    public IReadOnlyList<string> SortChoices { get; } = new[] { "From A to Z", "To A to Z", "File name A to Z", "Unticked first" };
+    [ObservableProperty] private string _sortBy = "From A to Z";
+    partial void OnSortByChanged(string value)
+    {
+        var n = AssetLibrarian.Core.Preview.NaturalOrder.Instance;
+        var order = (value switch
+        {
+            "To A to Z" => Moves.OrderBy(m => m.To, n),
+            "File name A to Z" => Moves.OrderBy(m => System.IO.Path.GetFileName(m.From), n),
+            "Unticked first" => Moves.OrderBy(m => m.Include).ThenBy(m => m.From, n),
+            _ => Moves.OrderBy(m => m.From, n),
+        }).ToList();
+        Moves.Clear(); foreach (var m in order) Moves.Add(m);
+    }
     public string Heading { get; }
     public string Intro { get; }
     public string Skipped { get; }
@@ -100,7 +114,7 @@ public partial class DuplicatesViewModel : DialogBase
         _main = main; _groups = groups;
         Overlaps = overlaps.Select(o => $"{o.A.Name}  ↔  {o.B.Name}\n{o.Recommendation}").ToList();
         Shared = shared.Take(50).Select(s => $"{s.InnerFolder}: {s.Files:N0} files ({CatalogueExporter.Bytes(s.Bytes)}) repeated in {s.Packages.Count} packages. Unity only needs it once.").ToList();
-        Groups = groups.Take(2000).Select(g => $"{CatalogueExporter.Bytes(g.Size)} × {g.Members.Count}:\n  " + string.Join("\n  ", g.Members.Select(m => m.DisplayPath))).ToList();
+        FillGroups();
         long wasted = groups.Sum(g => g.WastedBytes);
         Summary = $"{groups.Count:N0} sets of identical files ({CatalogueExporter.Bytes(wasted)} could be freed by keeping one loose copy of each). " +
                   $"{overlaps.Count} pack pairs overlap. Nothing has been changed.";
@@ -109,7 +123,25 @@ public partial class DuplicatesViewModel : DialogBase
     public string Summary { get; }
     public List<string> Overlaps { get; }
     public List<string> Shared { get; }
-    public List<string> Groups { get; }
+    public ObservableCollection<string> Groups { get; } = new();
+    /// <summary>Biggest saving first by default: the point of this list is what frees the most space.</summary>
+    public IReadOnlyList<string> SortChoices { get; } = new[] { "Most space freed first", "Name A to Z", "Most copies first" };
+    [ObservableProperty] private string _sortBy = "Most space freed first";
+    partial void OnSortByChanged(string value) => FillGroups();
+
+    private void FillGroups()
+    {
+        var n = AssetLibrarian.Core.Preview.NaturalOrder.Instance;
+        var order = SortBy switch
+        {
+            "Name A to Z" => _groups.OrderBy(g => g.Members.Select(m => m.DisplayPath).Min(n) ?? "", n),
+            "Most copies first" => _groups.OrderByDescending(g => g.Members.Count).ThenByDescending(g => g.WastedBytes),
+            _ => _groups.OrderByDescending(g => g.WastedBytes),
+        };
+        Groups.Clear();
+        foreach (var g in order.Take(2000))
+            Groups.Add($"{CatalogueExporter.Bytes(g.Size)} × {g.Members.Count}:\n  " + string.Join("\n  ", g.Members.Select(m => m.DisplayPath).Order(n)));
+    }
 
     /// <summary>Builds a delete list proposing every loose copy except one per group. You still tick each one.</summary>
     [RelayCommand]
@@ -139,7 +171,7 @@ public partial class DeleteReviewViewModel : DialogBase
     public DeleteReviewViewModel(MainViewModel main, List<DeleteCandidate> candidates, string source)
     {
         _main = main;
-        foreach (var c in candidates) Items.Add(new DeleteItem(c));
+        foreach (var c in candidates.OrderBy(c => c.Path, AssetLibrarian.Core.Preview.NaturalOrder.Instance)) Items.Add(new DeleteItem(c));
         foreach (var i in Items) i.PropertyChanged += (_, _) => Recount();
         Source = source;
         var (files, bytes) = main.Paths == null ? (0, 0L) : Quarantine.QuarantineContents(main.Paths);
@@ -148,6 +180,20 @@ public partial class DeleteReviewViewModel : DialogBase
     }
 
     public ObservableCollection<DeleteItem> Items { get; } = new();
+    public IReadOnlyList<string> SortChoices { get; } = new[] { "Name A to Z", "Name Z to A", "Size (largest first)", "Ticked first" };
+    [ObservableProperty] private string _sortBy = "Name A to Z";
+    partial void OnSortByChanged(string value)
+    {
+        var n = AssetLibrarian.Core.Preview.NaturalOrder.Instance;
+        var order = (value switch
+        {
+            "Name Z to A" => Items.OrderByDescending(i => i.Path, n),
+            "Size (largest first)" => Items.OrderByDescending(i => i.Candidate.Size),
+            "Ticked first" => Items.OrderByDescending(i => i.Approved).ThenBy(i => i.Path, n),
+            _ => Items.OrderBy(i => i.Path, n),
+        }).ToList();
+        Items.Clear(); foreach (var i in order) Items.Add(i);
+    }
     public string Source { get; }
     public string QuarantineText { get; }
     [ObservableProperty] private string _tickedText = "";

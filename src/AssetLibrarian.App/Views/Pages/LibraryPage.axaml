@@ -73,9 +73,7 @@
           </DropDownButton.Flyout>
         </DropDownButton>
         <ComboBox ItemsSource="{Binding KindFilters}" SelectedItem="{Binding SelectedKind}" Width="160" ToolTip.Tip="Kind of file" />
-        <ToggleButton IsChecked="{Binding IncludePackageContents}" ToolTip.Tip="Also list what is inside .unitypackage, zip, rar and 7z files">
-          <TextBlock Text="🗜 Inside packages" />
-        </ToggleButton>
+        <ComboBox ItemsSource="{Binding SortChoices}" SelectedItem="{Binding SortBy}" Width="210" ToolTip.Tip="Sort by. Files inside a package are sorted the same way." />
         <ToggleButton IsChecked="{Binding BaseAssetsOnly}" ToolTip.Tip="On: list only 3D models (.fbx, .obj, .blend...) and the packages they came in. A model's textures and materials are in its Related list. Off: list every file.">
           <TextBlock Text="🧩 Models only" />
         </ToggleButton>
@@ -137,19 +135,24 @@
           <ListBox x:Name="AssetList" ItemsSource="{Binding Assets}" SelectionMode="Multiple" IsVisible="{Binding !ShowTiles}" Background="Transparent">
             <ListBox.ItemTemplate>
               <DataTemplate>
-                <Grid ColumnDefinitions="30,*,90,80,180" Margin="0,-2">
-                  <TextBlock Grid.Column="0" Text="{Binding Icon}" VerticalAlignment="Center" />
-                  <StackPanel Grid.Column="1">
+                <Grid ColumnDefinitions="Auto,24,30,*,90,80,180" Margin="0,-2">
+                  <Border Grid.Column="0" Width="{Binding Indent.Left}" />
+                  <Button Grid.Column="1" Classes="chevron" Content="{Binding Chevron}" IsVisible="{Binding CanOpen}"
+                          Command="{Binding $parent[UserControl].DataContext.ToggleOpenCommand}" CommandParameter="{Binding}"
+                          ToolTip.Tip="Show or hide the files inside this package" />
+                  <TextBlock Grid.Column="2" Text="{Binding Icon}" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="3">
                     <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="{Binding InsideText}" FontSize="11" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" IsVisible="{Binding CanOpen}" />
                       <TextBlock Text="{Binding RelatedBadge}" FontSize="11" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                       <TextBlock Text="{Binding VariantBadge}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                       <TextBlock Text="{Binding Where}" FontSize="11" Classes="dim" TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                   </StackPanel>
-                  <TextBlock Grid.Column="2" Text="{Binding KindText}" Classes="dim" VerticalAlignment="Center" />
-                  <TextBlock Grid.Column="3" Text="{Binding SizeText}" Classes="dim" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0" />
-                  <TextBlock Grid.Column="4" Text="{Binding PackText}" Classes="dim" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Grid.Column="4" Text="{Binding KindText}" Classes="dim" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="5" Text="{Binding SizeText}" Classes="dim" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0" />
+                  <TextBlock Grid.Column="6" Text="{Binding PackText}" Classes="dim" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 </Grid>
               </DataTemplate>
             </ListBox.ItemTemplate>

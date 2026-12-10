@@ -123,12 +123,30 @@ public partial class ImportReviewViewModel : DialogBase
         Selected = item;
     }
 
+    public IReadOnlyList<string> EntrySortChoices { get; } = new[] { "Name A to Z", "Name Z to A", "Size (largest first)", "Folder", "Unticked first" };
+    [ObservableProperty] private string _entrySort = "Name A to Z";
+    partial void OnEntrySortChanged(string value) => BuildSections();
+
+    private IEnumerable<ReviewEntryItem> SortEntries(IEnumerable<ReviewEntryItem> items)
+    {
+        var n = AssetLibrarian.Core.Preview.NaturalOrder.Instance;
+        static string FileName(ReviewEntryItem i) => System.IO.Path.GetFileName(i.Inner.TrimEnd('/'));
+        return EntrySort switch
+        {
+            "Name Z to A" => items.OrderByDescending(FileName, n),
+            "Size (largest first)" => items.OrderByDescending(i => i.Entry.Size),
+            "Folder" => items.OrderBy(i => i.Inner, n),
+            "Unticked first" => items.OrderBy(i => i.Include).ThenBy(FileName, n),
+            _ => items.OrderBy(FileName, n),
+        };
+    }
+
     private void BuildSections()
     {
         Sections.Clear();
         foreach (var g in Entries.GroupBy(e => FormatChoice.Section(e.Entry))
                      .OrderBy(g => Array.IndexOf(FormatChoice.SectionOrder, g.Key)))
-            Sections.Add(new EntrySection(this, g.Key, g));
+            Sections.Add(new EntrySection(this, g.Key, SortEntries(g)));
         FormatButtons.Clear();
         var formats = Review == null ? new() : FormatChoice.Formats(Review.Entries);
         foreach (var (ext, count) in formats)

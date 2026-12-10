@@ -247,6 +247,45 @@ if (args[0] == "blend")
     return 0;
 }
 
+// "nesting <library> <outDir>": packages closed, one opened, a search inside a package, Z to A, and the Packs sort.
+if (args[0] == "nesting")
+{
+    var nvm = new MainViewModel();
+    var nw = new MainWindow { DataContext = nvm, Width = 1500, Height = 900 };
+    nw.Show();
+    nvm.OpenLibrary(args[1]);
+    nvm.BaseAssetsOnly = false;
+    Pump(600);
+    void Dump(string label) => Console.WriteLine(label + ": " + string.Join(" | ", nvm.Assets.Select(a => new string(' ', a.Depth * 2) + (a.CanOpen ? a.Chevron + " " : "") + a.Name)) + "   [" + nvm.ResultCount + "]");
+    Dump("closed");
+    Save(nw, Path.Combine(args[2], "nest-1-closed.png"));
+    var pkg = nvm.Assets.First(a => a.CanOpen);
+    nvm.ToggleOpen(pkg);
+    Pump(400);
+    Dump("opened");
+    Save(nw, Path.Combine(args[2], "nest-2-opened.png"));
+    nvm.ToggleOpen(pkg);
+    nvm.SearchText = "alpha";
+    Pump(400);
+    Dump("search alpha");
+    Save(nw, Path.Combine(args[2], "nest-3-search.png"));
+    nvm.SearchText = "";
+    nvm.SortBy = "Name Z to A";
+    Pump(400);
+    Dump("Z to A");
+    nvm.SortBy = "Name A to Z";
+    nvm.ShowTiles = true;
+    Pump(400);
+    Dump("tiles");
+    nvm.ShowTiles = false;
+    nw.Navigate("packs");
+    nvm.PackSort = "Size (largest first)";
+    Pump(800);
+    Console.WriteLine("packs by size: " + string.Join(", ", nvm.PackCards.Select(c => c.Name)));
+    Save(nw, Path.Combine(args[2], "nest-4-packs-sort.png"));
+    return 0;
+}
+
 // "askscan <library> <outDir> [other libraries]": an unscanned library and the import button: the "scan first" pop-up.
 // With other libraries in the list it offers "Scan this library" and "Scan all libraries".
 if (args[0] == "askscan")
