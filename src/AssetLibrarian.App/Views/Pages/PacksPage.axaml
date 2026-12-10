@@ -13,6 +13,7 @@
       <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
         <TextBox Text="{Binding PackSearch}" Watermark="Search packs, vendors, licences" Width="300" />
         <ComboBox ItemsSource="{Binding PackDomains}" SelectedItem="{Binding PackDomain}" MinWidth="130" />
+        <ComboBox ItemsSource="{Binding PackSortChoices}" SelectedItem="{Binding PackSort}" MinWidth="190" ToolTip.Tip="Sort by" />
         <ToggleButton IsChecked="{Binding PacksNeedingLicenceOnly}" ToolTip.Tip="Only packs that still need a licence"><TextBlock Text="⚠ Needs a licence" /></ToggleButton>
         <TextBlock Text="{Binding PackBrowserSummary}" Classes="dim" VerticalAlignment="Center" Margin="8,0,0,0" />
       </WrapPanel>

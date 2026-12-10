@@ -200,7 +200,13 @@
                 <Button Classes="big" Command="{Binding ReviewQuarantineCommand}" ToolTip.Tip="Empty all of _ToDelete at once (you type DELETE to confirm)"><TextBlock Text="📂 Empty all of _ToDelete…" /></Button>
               </StackPanel>
               <TextBlock Text="In _ToDelete" Classes="h" Margin="0,8,0,0" />
-              <TextBlock Text="{Binding BinsSummary}" TextWrapping="Wrap" Classes="dim" />
+              <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="Sort by" VerticalAlignment="Center" />
+                  <ComboBox ItemsSource="{Binding BinSortChoices}" SelectedItem="{Binding BinSort}" MinWidth="170" />
+                </StackPanel>
+                <TextBlock Text="{Binding BinsSummary}" TextWrapping="Wrap" Classes="dim" VerticalAlignment="Center" />
+              </DockPanel>
               <ui:InfoBar Severity="Error" IsOpen="{Binding PurgePending}" IsClosable="False" Title="Delete permanently" Message="{Binding PurgeText}">
                 <ui:InfoBar.ActionButton>
                   <StackPanel Orientation="Horizontal" Spacing="8">
@@ -235,6 +241,10 @@
                         Description="Every batch of moves the app has made (tidy-ups, imports, splits, moves to _ToDelete). Pick one to put those files back where they were.">
           <pages:ToolPage.Actions>
             <StackPanel Spacing="12">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Sort by" VerticalAlignment="Center" />
+                <ComboBox x:Name="HistorySortBox" ItemsSource="{Binding HistorySortChoices}" SelectedItem="{Binding HistorySort}" MinWidth="170" />
+              </StackPanel>
               <Border Classes="card" Padding="4">
                 <Panel>
                   <TextBlock x:Name="HistoryEmpty" Text="Nothing to undo yet." Classes="dim" Margin="12" />
@@ -283,6 +293,8 @@
                 <Button Command="{Binding TickAllLinksCommand}"><TextBlock Text="☑ Tick all" /></Button>
                 <Button Command="{Binding AskRemoveFromProjectCommand}"><TextBlock Text="➖ Remove ticked from project…" /></Button>
                 <Button Command="{Binding PutBackRemovalCommand}" IsEnabled="{Binding CanPutBack}" ToolTip.Tip="Undo the last removal from this project"><TextBlock Text="↩ Put back last removal" /></Button>
+                <TextBlock Text="Sort by" VerticalAlignment="Center" Margin="12,0,0,0" />
+                <ComboBox ItemsSource="{Binding LinkSortChoices}" SelectedItem="{Binding LinkSort}" MinWidth="170" />
               </StackPanel>
               <ui:InfoBar Severity="Warning" IsOpen="{Binding RemovalPending}" IsClosable="False" Title="Remove from project" Message="{Binding RemovalText}">
                 <ui:InfoBar.ActionButton>

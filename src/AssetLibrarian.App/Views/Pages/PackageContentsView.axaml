@@ -5,7 +5,10 @@
   <!-- What's inside a .unitypackage or archive: type sections, search, and a preview of the clicked file. -->
   <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="6">
     <TextBlock Grid.Row="0" Text="{Binding Summary}" TextWrapping="Wrap" FontWeight="SemiBold" />
-    <TextBox Grid.Row="1" Text="{Binding Search}" Watermark="Search inside (name or folder)" />
+    <DockPanel Grid.Row="1">
+      <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding SortChoices}" SelectedItem="{Binding SortBy}" MinWidth="150" Margin="6,0,0,0" ToolTip.Tip="Sort by" />
+      <TextBox Text="{Binding Search}" Watermark="Search inside (name or folder)" />
+    </DockPanel>
     <!-- The list always keeps room (MinHeight), so the type sections stay reachable while a preview is open. -->
     <ScrollViewer Grid.Row="2" MinHeight="220">
       <ItemsControl ItemsSource="{Binding Sections}" Margin="0,0,16,0">

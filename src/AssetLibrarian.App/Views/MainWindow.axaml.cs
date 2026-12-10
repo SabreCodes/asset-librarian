@@ -43,6 +43,13 @@ public partial class MainWindow : AppWindow, IUiHost
 
         HistoryList.SelectionChanged += (_, _) => UndoSelected.IsEnabled = _undoPick != null && HistoryList.SelectedItem != null;
         UndoSelected.Click += (_, _) => UndoPicked();
+        HistorySortBox.SelectionChanged += (_, _) =>
+        {
+            if (DataContext is not MainViewModel vm || HistoryList.ItemsSource == null) return;
+            var keep = HistoryList.SelectedItem;
+            HistoryList.ItemsSource = vm.SortedHistory();
+            HistoryList.SelectedItem = keep;
+        };
 
         // Right-click menus (Library and Packs set up their own).
         RightClick.Attach<BinItem>(BinsList, b => new List<MenuEntry?>

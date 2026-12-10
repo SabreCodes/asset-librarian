@@ -140,6 +140,7 @@
       <DockPanel Grid.Column="2">
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
           <Button DockPanel.Dock="Right" Content="Tick all" Command="{Binding TickAllCommand}" />
+          <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding EntrySortChoices}" SelectedItem="{Binding EntrySort}" MinWidth="160" Margin="0,0,8,0" ToolTip.Tip="Sort by" />
           <TextBlock Text="Files (untick what you don't want)" Classes="h" VerticalAlignment="Center" />
         </DockPanel>
         <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,6" IsVisible="{Binding FormatText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
