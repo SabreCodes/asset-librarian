@@ -72,6 +72,42 @@ if (args[0] == "previews")
 
 // "smarttags <library> <outDir>": Tools > Smart tagging, its preview, then the Library's smart tag pop-up after applying,
 // and the AI service section in Settings.
+// "token <outDir>": Settings with a token that runs out in 3 days (red line), then the "expired" pop-up.
+if (args[0] == "token")
+{
+    var kvm = new MainViewModel();
+    var kw = new MainWindow { DataContext = kvm, Width = 1500, Height = 1000 };
+    kw.Show();
+    kvm.Settings.SetToken("not-a-real-token");
+    kvm.Settings.RecordTokenStatus(AssetLibrarian.Core.Sync.TokenHealth.Expires, DateTimeOffset.Now.AddDays(3).AddHours(2));
+    _ = kw.ShowSettings(new SettingsViewModel(kvm));
+    Pump(1000);
+    void ScrollTo(string start)
+    {
+        var head = kw.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>().FirstOrDefault(t => t.Text?.StartsWith(start) == true);
+        var sv = head?.GetVisualAncestors().OfType<Avalonia.Controls.ScrollViewer>().FirstOrDefault();
+        if (head != null && sv?.Content is Avalonia.Visual c && head.TranslatePoint(new Avalonia.Point(0, 0), c) is { } p0)
+            sv.Offset = new Avalonia.Vector(0, p0.Y - 20);
+    }
+    ScrollTo("AI catalogue");
+    Pump(800);
+    Save(kw, Path.Combine(args[1], "1-settings-expires-soon.png"));
+    kvm.Settings.RecordTokenStatus(AssetLibrarian.Core.Sync.TokenHealth.Expires, DateTimeOffset.Now.AddDays(45));
+    _ = kw.ShowSettings(new SettingsViewModel(kvm));
+    Pump(1000);
+    ScrollTo("AI catalogue");
+    Pump(800);
+    Save(kw, Path.Combine(args[1], "2-settings-fine.png"));
+    kvm.Settings.RecordTokenStatus(AssetLibrarian.Core.Sync.TokenHealth.Rejected, null);
+    _ = kw.ShowSettings(new SettingsViewModel(kvm));
+    Pump(1000);
+    ScrollTo("AI catalogue");
+    _ = kvm.WarnAboutTokenAsync();
+    Pump(4000);
+    Save(kw, Path.Combine(args[1], "3-expired-popup.png"));
+    return 0;
+}
+
 if (args[0] == "smarttags")
 {
     var tvm = new MainViewModel();

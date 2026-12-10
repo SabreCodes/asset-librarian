@@ -91,6 +91,12 @@ public sealed class AppSettings
     public string GitHubBranch { get; set; } = "asset-catalogue";
     /// <summary>Token encrypted with Windows DPAPI (only this Windows user can decrypt it).</summary>
     public string? GitHubTokenProtected { get; set; }
+    /// <summary>What GitHub last said about the saved token (never the token itself). Reset when the token changes.</summary>
+    public AssetLibrarian.Core.Sync.TokenHealth GitHubTokenHealth { get; set; }
+    /// <summary>The saved token's expiry date, as GitHub reported it. Null = none reported or not checked yet.</summary>
+    public DateTimeOffset? GitHubTokenExpires { get; set; }
+    /// <summary>Day (local, yyyy-MM-dd) the "token expires soon / has expired" pop-up was last shown, so it shows once a day at most.</summary>
+    public string? GitHubTokenWarnedOn { get; set; }
     public bool AutoSyncAfterScan { get; set; } = true;
     /// <summary>Put exported loose files under Assets/ThirdParty/&lt;Vendor&gt;/&lt;Pack&gt;/ in Unity.</summary>
     public string UnityExportBase { get; set; } = "Assets/ThirdParty";
@@ -148,7 +154,23 @@ public sealed class AppSettings
         File.WriteAllText(file, JsonSerializer.Serialize(this, Json.Pretty));
     }
 
-    public void SetToken(string? token) => GitHubTokenProtected = Protect(token);
+    public void SetToken(string? token)
+    {
+        GitHubTokenProtected = Protect(token);
+        // A new (or no) token: what was known about the old one no longer applies.
+        GitHubTokenHealth = AssetLibrarian.Core.Sync.TokenHealth.Unknown;
+        GitHubTokenExpires = null;
+        GitHubTokenWarnedOn = null;
+    }
+
+    /// <summary>Keeps what GitHub said about the saved token. Unknown (couldn't reach GitHub) keeps the last known state.</summary>
+    public void RecordTokenStatus(AssetLibrarian.Core.Sync.TokenHealth health, DateTimeOffset? expires)
+    {
+        if (health == AssetLibrarian.Core.Sync.TokenHealth.Unknown) return;
+        GitHubTokenHealth = health;
+        // A rejected token keeps its last known expiry date so Settings can still say when it ran out.
+        if (health != AssetLibrarian.Core.Sync.TokenHealth.Rejected) GitHubTokenExpires = expires;
+    }
 
     public string? GetToken() => Unprotect(GitHubTokenProtected);
 
