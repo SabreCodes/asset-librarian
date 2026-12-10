@@ -57,7 +57,10 @@ public partial class LibraryPage : UserControl
         var single = n == 1;
         return new List<MenuEntry?>
         {
-            item.CanOpen && single ? new MenuEntry(item.IsOpen ? "▾ Hide what's inside" : "▸ Show what's inside", () => vm.ToggleOpen(item)) : null,
+            item.CanOpen && single && !vm.ShowTiles
+                ? new MenuEntry(item.IsPackage ? (item.IsOpen ? "▾ Hide what's inside" : "▸ Show what's inside")
+                                               : (item.IsOpen ? "▾ Hide its textures" : "▸ Show its textures"), () => vm.ToggleOpen(item)) : null,
+            item.IsPackage && item.CanOpen && single && !vm.ShowTiles ? SortInsideMenu(vm, item) : null,
             new("📂 Open", () => vm.OpenExternallyCommand.Execute(null), single),
             new("🗂 Show in folder", () => vm.ShowInExplorerCommand.Execute(null), single),
             null,
@@ -74,6 +77,19 @@ public partial class LibraryPage : UserControl
             null,
             new("🗑 Delete" + many + "…", () => vm.AskDeleteSelectedCommand.Execute(null)),
         };
+    }
+
+    /// <summary>Sorts just this package's files, whatever the list's Sort by says.</summary>
+    private static MenuEntry SortInsideMenu(MainViewModel vm, AssetItem pkg)
+    {
+        var now = vm.SortInside(pkg);
+        var choices = AssetLibrarian.Core.Organising.ListSorting.FileChoices
+            .Select((label, i) => (MenuEntry?)new MenuEntry((i == (int)now ? "✓ " : "    ") + label,
+                () => vm.SetSortInside(pkg, (AssetLibrarian.Core.Organising.FileSort)i)))
+            .Append(null)
+            .Append(new MenuEntry("Same as the list", () => vm.SetSortInside(pkg, null)))
+            .ToList();
+        return new MenuEntry("↕ Sort what's inside", null, Children: choices);
     }
 
     private MainViewModel Vm => (MainViewModel)DataContext!;

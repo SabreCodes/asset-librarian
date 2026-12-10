@@ -187,6 +187,17 @@
                   <SelectableTextBlock Text="{Binding CreditFixText}" TextWrapping="Wrap" FontSize="12" IsVisible="{Binding CreditFixText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
               </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="📜 Duplicate licences" FontWeight="SemiBold" />
+                  <TextBlock Classes="dim" TextWrapping="Wrap" Text="Older versions could save the same licence into _Licenses once per pack (for example 'Synty EULA licence (83).txt'). This keeps one copy of each licence, points every pack at it, and moves the extra copies to _ToDelete. Only copies with exactly the same wording count as the same. Check shows the list first." />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Command="{Binding PreviewLicenceFixCommand}"><TextBlock Text="Check" /></Button>
+                    <Button Classes="accent" Command="{Binding ApplyLicenceFixCommand}" IsVisible="{Binding LicenceFixReady}"><TextBlock Text="Keep one copy of each" /></Button>
+                  </StackPanel>
+                  <SelectableTextBlock Text="{Binding LicenceFixText}" TextWrapping="Wrap" FontSize="12" IsVisible="{Binding LicenceFixText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+              </Border>
             </StackPanel>
           </pages:ToolPage.Actions>
         </pages:ToolPage>

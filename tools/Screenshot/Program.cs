@@ -110,6 +110,28 @@ if (args[0] == "token")
     return 0;
 }
 
+// "licences <library> <outDir>": Tools > Duplicate licences: the check, then after keeping one copy of each.
+if (args[0] == "licences")
+{
+    var lvm = new MainViewModel();
+    var lw = new MainWindow { DataContext = lvm, Width = 1500, Height = 1000 };
+    lw.Show();
+    lvm.OpenLibrary(args[1]);
+    Pump(800);
+    lw.Navigate("tools");
+    Pump(800);
+    _ = lvm.PreviewLicenceFixCommand.ExecuteAsync(null);
+    Pump(2000);
+    // The card is near the end of the Tools page: scroll there.
+    foreach (var sv in lw.GetVisualDescendants().OfType<Avalonia.Controls.ScrollViewer>().Where(v => v.IsEffectivelyVisible).ToList()) sv.ScrollToEnd();
+    Pump(800);
+    Save(lw, Path.Combine(args[2], "1-check.png"));
+    _ = lvm.ApplyLicenceFixCommand.ExecuteAsync(null);
+    Pump(2000);
+    Save(lw, Path.Combine(args[2], "2-done.png"));
+    return 0;
+}
+
 if (args[0] == "smarttags")
 {
     var tvm = new MainViewModel();
@@ -139,11 +161,24 @@ if (args[0] == "smarttags")
         Console.WriteLine($"by file: {stv.FileRows.Count} rows, {first.Name}: {first.TagsText}; chosen {sm.Count} smart + {own.Count} own");
         stv.View = "By tag";
         Pump(600);
-        var part = stv.Rows.FirstOrDefault(r => r.Include == null);
+        var part = stv.Rows.OfType<SmartTagRow>().FirstOrDefault(r => r.Include == null);
         foreach (var cb in tw.GetVisualDescendants().OfType<Avalonia.Controls.ComboBox>().Where(c => c.IsEffectivelyVisible)) Console.WriteLine($"  combo sel={cb.SelectedItem} idx={cb.SelectedIndex} n={cb.ItemCount}");
-        Console.WriteLine("added tag in By tag: " + string.Join(", ", stv.Rows.Where(r => r.Tag.StartsWith("Mine")).Select(r => $"{r.Tag} {r.Files} {r.Why}")));
-        Console.WriteLine($"by tag: {stv.Rows.Count} tags, A to Z first: {stv.Rows.FirstOrDefault()?.Tag}; part-ticked: {part?.Tag}");
+        Console.WriteLine("added tag in By tag: " + string.Join(", ", stv.Rows.OfType<SmartTagRow>().Where(r => r.Tag.StartsWith("Mine")).Select(r => $"{r.Tag} {r.Files} {r.Why}")));
+        Console.WriteLine($"by tag: {stv.Rows.Count} tags, A to Z first: {stv.Rows.OfType<SmartTagRow>().FirstOrDefault()?.Tag}; part-ticked: {part?.Tag}");
         Save(tw, Path.Combine(args[2], "2c-by-tag.png"));
+        // Open a tag: its files, each with its own tick. Untick one file there; By file shows the same.
+        var opened = stv.Rows.OfType<SmartTagRow>().First(r => r.Picks.Count > 1);
+        stv.ToggleTag(opened);
+        var firstFile = stv.Rows.OfType<SmartPick>().First();
+        firstFile.Include = false;
+        Pump(600);
+        Console.WriteLine($"opened tag {opened.Tag}: {stv.Rows.OfType<SmartPick>().Count()} file rows ({string.Join(", ", stv.Rows.OfType<SmartPick>().Take(4).Select(p => p.File.Name))}); " +
+                          $"tag tick now {(opened.Include == null ? "part" : opened.Include.ToString())}; {firstFile.File.Name} in By file: {firstFile.File.TagsText}");
+        Save(tw, Path.Combine(args[2], "2d-by-tag-open.png"));
+        stv.ToggleTag(opened);
+        Console.WriteLine($"closed again: {stv.Rows.OfType<SmartPick>().Count()} file rows");
+        stv.ToggleTag(opened);
+        firstFile.Include = true;
         stv.View = "By file";
         Pump(300);
     }
@@ -308,6 +343,46 @@ if (args[0] == "nesting")
     Pump(800);
     Console.WriteLine("packs by size: " + string.Join(", ", nvm.PackCards.Select(c => c.Name)));
     Save(nw, Path.Combine(args[2], "nest-4-packs-sort.png"));
+    return 0;
+}
+
+// "nesting2 <library> <outDir>": Models only on: every package opens (sounds and images too), models open to their
+// textures (also inside a package), one package sorted its own way from the right-click menu.
+if (args[0] == "nesting2")
+{
+    var nvm = new MainViewModel();
+    var nw = new MainWindow { DataContext = nvm, Width = 1500, Height = 900 };
+    nw.Show();
+    nvm.OpenLibrary(args[1]);
+    nvm.BaseAssetsOnly = true;
+    Pump(600);
+    void Dump(string label) => Console.WriteLine(label + ":\n  " + string.Join("\n  ", nvm.Assets.Select(a => new string(' ', a.Depth * 2) + (a.CanOpen ? a.Chevron + " " : "  ") + a.Name + (a.InsideText.Length > 0 ? "  (" + a.InsideText + ")" : ""))) + "\n  [" + nvm.ResultCount + "]");
+    Dump("closed");
+    foreach (var name in new[] { "Rain_Extras.zip", "Props_Extra.zip" }) nvm.ToggleOpen(nvm.Assets.First(a => a.Name == name));
+    Pump(300);
+    var barrel = nvm.Assets.First(a => a.Name == "barrel.obj" && a.Depth == 1);
+    nvm.ToggleOpen(barrel);
+    Pump(300);
+    Dump("packages and barrel.obj opened");
+    Save(nw, Path.Combine(args[2], "nest-5-all-packages.png"));
+    // The right-click menu of a package, then its Sort what's inside > Size.
+    var lpage = nw.GetVisualDescendants().OfType<AssetLibrarian.App.Views.Pages.LibraryPage>().First();
+    var list = Avalonia.Controls.NameScopeExtensions.Find<Avalonia.Controls.ListBox>(lpage, "AssetList")!;
+    var rain = nvm.Assets.First(a => a.Name == "Rain_Extras.zip");
+    var menu = lpage.MenuFor(list, rain);
+    Console.WriteLine("menu: " + string.Join(" | ", menu.Select(m => m == null ? "---" : m.Header + (m.Children != null ? " ▸ [" + string.Join(", ", m.Children.Select(c => c?.Header.Trim() ?? "---")) + "]" : ""))));
+    nvm.SetSortInside(rain, AssetLibrarian.Core.Organising.FileSort.Largest);
+    Pump(300);
+    Dump("Rain_Extras sorted by size, list still A to Z");
+    var menu2 = lpage.MenuFor(list, nvm.Assets.First(a => a.Name == "Rain_Extras.zip"));
+    Console.WriteLine("sort menu now: " + string.Join(", ", menu2.First(m => m?.Header.Contains("Sort") == true)!.Children!.Select(c => c?.Header.Trim() ?? "---")));
+    // A rebuild of the list (search cleared) keeps what was open.
+    nvm.SearchText = "x"; nvm.SearchText = "";
+    Pump(300);
+    Dump("after the list was rebuilt");
+    Save(nw, Path.Combine(args[2], "nest-6-sorted-inside.png"));
+    var m3 = lpage.MenuFor(list, nvm.Assets.First(a => a.Name == "barrel.obj"));
+    Console.WriteLine("model menu: " + string.Join(" | ", m3.Where(m => m != null).Select(m => m!.Header)));
     return 0;
 }
 
