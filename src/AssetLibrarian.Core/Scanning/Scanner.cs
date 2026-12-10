@@ -94,6 +94,7 @@ public sealed class Scanner
         progress?.Report(new ScanProgress("Working out packs", 0, 0, null));
         PackDetector.JoinPacks(assets, cat.Imported);
         cat.Packs = BuildPacks(assets, oldPacks);
+        SourceFiles.MarkSourcePacks(cat);
         ApplyLicenceLinks(cat);
         ApplyOrigins(cat);
         return cat;
@@ -241,7 +242,7 @@ public sealed class Scanner
             oldPacks.TryGetValue(g.Key, out var prev);
             var p = new PackInfo
             {
-                Key = g.Key,
+                Key = g.Key, SourceOnly = prev?.SourceOnly,
                 SourceType = Classifier.Classify(g.Key) switch
                 {
                     AssetKind.UnityPackage => "UnityPackage",

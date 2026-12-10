@@ -13,6 +13,7 @@
       <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
         <TextBox Text="{Binding PackSearch}" Watermark="Search packs, vendors, licences" Width="300" />
         <ComboBox ItemsSource="{Binding PackDomains}" SelectedItem="{Binding PackDomain}" MinWidth="130" />
+        <ComboBox ItemsSource="{Binding PackSortChoices}" SelectedItem="{Binding PackSort}" MinWidth="190" ToolTip.Tip="Sort by" />
         <ToggleButton IsChecked="{Binding PacksNeedingLicenceOnly}" ToolTip.Tip="Only packs that still need a licence"><TextBlock Text="⚠ Needs a licence" /></ToggleButton>
         <TextBlock Text="{Binding PackBrowserSummary}" Classes="dim" VerticalAlignment="Center" Margin="8,0,0,0" />
       </WrapPanel>
@@ -40,13 +41,7 @@
             <DataTemplate>
               <Button Classes="packcard" Width="230" Padding="0" HorizontalContentAlignment="Stretch"
                       Command="{Binding $parent[UserControl].DataContext.OpenPackCommand}" CommandParameter="{Binding}"
-                      ToolTip.Tip="Show this pack's assets in Library. Right-click to delete the pack.">
-                <Button.ContextMenu>
-                  <ContextMenu>
-                    <MenuItem Header="Open in Library" Command="{Binding OpenCommand}" />
-                    <MenuItem Header="🗑 Delete pack…" Command="{Binding DeleteCommand}" />
-                  </ContextMenu>
-                </Button.ContextMenu>
+                      ToolTip.Tip="Show this pack's assets in Library. Right-click for more: show in folder, edit details, delete.">
                 <StackPanel>
                   <Border Classes="well" Height="150" CornerRadius="6,6,0,0">
                     <Panel>

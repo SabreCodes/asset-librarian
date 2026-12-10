@@ -29,6 +29,8 @@ public interface IUiHost
     Task<List<string>> PickFiles(string title, string[] patterns);
     /// <summary>A pop-up with a question and two buttons; true when the first (main) button was clicked.</summary>
     Task<bool> Ask(string title, string message, string yes, string no);
+    /// <summary>A pop-up with up to three buttons: 1 = the first (main) button, 2 = the second (when given), 0 = the last one or closed.</summary>
+    Task<int> Choose(string title, string message, string first, string? second, string close);
     void Navigate(string tag);
     Task CopyText(string text);
     void SelectAssets(HashSet<string> ids, bool revealMissing);
@@ -55,13 +57,27 @@ public partial class OrganiseViewModel : DialogBase
         _main = main; _plan = plan; _apply = apply;
         Heading = heading ?? "Proposed tidy-up";
         Intro = intro ?? "Nothing has moved yet. Each pack goes to Domain / Vendor / Pack / type folder, the same layout Unity packs use. Untick anything you want left alone. Every move is logged and Undo puts it all back. Nothing is deleted.";
-        foreach (var m in plan.Moves) Moves.Add(new PlannedMoveItem(m));
+        foreach (var m in plan.Moves.OrderBy(m => m.From, AssetLibrarian.Core.Preview.NaturalOrder.Instance)) Moves.Add(new PlannedMoveItem(m));
         Skipped = string.Join('\n', plan.Skipped.Select(s => $"{s.Path}: {s.Reason}"));
         Archives = plan.ArchivesToExtract;
         Summary = $"{plan.Moves.Count:N0} files would move. {plan.Skipped.Count} left where they are. {plan.ArchivesToExtract.Count} zip(s) not extracted yet.";
     }
 
     public ObservableCollection<PlannedMoveItem> Moves { get; } = new();
+    public IReadOnlyList<string> SortChoices { get; } = new[] { "From A to Z", "To A to Z", "File name A to Z", "Unticked first" };
+    [ObservableProperty] private string _sortBy = "From A to Z";
+    partial void OnSortByChanged(string value)
+    {
+        var n = AssetLibrarian.Core.Preview.NaturalOrder.Instance;
+        var order = (value switch
+        {
+            "To A to Z" => Moves.OrderBy(m => m.To, n),
+            "File name A to Z" => Moves.OrderBy(m => System.IO.Path.GetFileName(m.From), n),
+            "Unticked first" => Moves.OrderBy(m => m.Include).ThenBy(m => m.From, n),
+            _ => Moves.OrderBy(m => m.From, n),
+        }).ToList();
+        Moves.Clear(); foreach (var m in order) Moves.Add(m);
+    }
     public string Heading { get; }
     public string Intro { get; }
     public string Skipped { get; }
@@ -98,7 +114,7 @@ public partial class DuplicatesViewModel : DialogBase
         _main = main; _groups = groups;
         Overlaps = overlaps.Select(o => $"{o.A.Name}  ↔  {o.B.Name}\n{o.Recommendation}").ToList();
         Shared = shared.Take(50).Select(s => $"{s.InnerFolder}: {s.Files:N0} files ({CatalogueExporter.Bytes(s.Bytes)}) repeated in {s.Packages.Count} packages. Unity only needs it once.").ToList();
-        Groups = groups.Take(2000).Select(g => $"{CatalogueExporter.Bytes(g.Size)} × {g.Members.Count}:\n  " + string.Join("\n  ", g.Members.Select(m => m.DisplayPath))).ToList();
+        FillGroups();
         long wasted = groups.Sum(g => g.WastedBytes);
         Summary = $"{groups.Count:N0} sets of identical files ({CatalogueExporter.Bytes(wasted)} could be freed by keeping one loose copy of each). " +
                   $"{overlaps.Count} pack pairs overlap. Nothing has been changed.";
@@ -107,7 +123,25 @@ public partial class DuplicatesViewModel : DialogBase
     public string Summary { get; }
     public List<string> Overlaps { get; }
     public List<string> Shared { get; }
-    public List<string> Groups { get; }
+    public ObservableCollection<string> Groups { get; } = new();
+    /// <summary>Biggest saving first by default: the point of this list is what frees the most space.</summary>
+    public IReadOnlyList<string> SortChoices { get; } = new[] { "Most space freed first", "Name A to Z", "Most copies first" };
+    [ObservableProperty] private string _sortBy = "Most space freed first";
+    partial void OnSortByChanged(string value) => FillGroups();
+
+    private void FillGroups()
+    {
+        var n = AssetLibrarian.Core.Preview.NaturalOrder.Instance;
+        var order = SortBy switch
+        {
+            "Name A to Z" => _groups.OrderBy(g => g.Members.Select(m => m.DisplayPath).Min(n) ?? "", n),
+            "Most copies first" => _groups.OrderByDescending(g => g.Members.Count).ThenByDescending(g => g.WastedBytes),
+            _ => _groups.OrderByDescending(g => g.WastedBytes),
+        };
+        Groups.Clear();
+        foreach (var g in order.Take(2000))
+            Groups.Add($"{CatalogueExporter.Bytes(g.Size)} × {g.Members.Count}:\n  " + string.Join("\n  ", g.Members.Select(m => m.DisplayPath).Order(n)));
+    }
 
     /// <summary>Builds a delete list proposing every loose copy except one per group. You still tick each one.</summary>
     [RelayCommand]
@@ -137,7 +171,7 @@ public partial class DeleteReviewViewModel : DialogBase
     public DeleteReviewViewModel(MainViewModel main, List<DeleteCandidate> candidates, string source)
     {
         _main = main;
-        foreach (var c in candidates) Items.Add(new DeleteItem(c));
+        foreach (var c in candidates.OrderBy(c => c.Path, AssetLibrarian.Core.Preview.NaturalOrder.Instance)) Items.Add(new DeleteItem(c));
         foreach (var i in Items) i.PropertyChanged += (_, _) => Recount();
         Source = source;
         var (files, bytes) = main.Paths == null ? (0, 0L) : Quarantine.QuarantineContents(main.Paths);
@@ -146,6 +180,20 @@ public partial class DeleteReviewViewModel : DialogBase
     }
 
     public ObservableCollection<DeleteItem> Items { get; } = new();
+    public IReadOnlyList<string> SortChoices { get; } = new[] { "Name A to Z", "Name Z to A", "Size (largest first)", "Ticked first" };
+    [ObservableProperty] private string _sortBy = "Name A to Z";
+    partial void OnSortByChanged(string value)
+    {
+        var n = AssetLibrarian.Core.Preview.NaturalOrder.Instance;
+        var order = (value switch
+        {
+            "Name Z to A" => Items.OrderByDescending(i => i.Path, n),
+            "Size (largest first)" => Items.OrderByDescending(i => i.Candidate.Size),
+            "Ticked first" => Items.OrderByDescending(i => i.Approved).ThenBy(i => i.Path, n),
+            _ => Items.OrderBy(i => i.Path, n),
+        }).ToList();
+        Items.Clear(); foreach (var i in order) Items.Add(i);
+    }
     public string Source { get; }
     public string QuarantineText { get; }
     [ObservableProperty] private string _tickedText = "";
@@ -194,6 +242,7 @@ public partial class SettingsViewModel : DialogBase
         var found = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(s.BlenderPath);
         _blenderState = found != null ? $"Using {found}" : "Blender not found. Install it from blender.org, or paste the path to blender.exe.";
         _tokenState = s.GetToken() != null ? "A token is saved (encrypted for your Windows account)." : "No token saved yet.";
+        ShowTokenExpiry();
         _themeChoice = Services.ThemeService.ThemeLabel(s.Theme);
         _accentChoice = AccentChoices.Contains(s.Accent) ? s.Accent : "Windows";
         _aiProviderChoice = s.AiProvider == AiProviders.Anthropic ? AiAnthropic : s.AiProvider == AiProviders.OpenAiCompatible ? AiOpenAi : AiNone;
@@ -259,6 +308,27 @@ public partial class SettingsViewModel : DialogBase
     [ObservableProperty] private string _exportBase;
     [ObservableProperty] private string _tokenState;
     [ObservableProperty] private string _testResult = "";
+    /// <summary>When the saved token expires, as GitHub last reported it.</summary>
+    [ObservableProperty] private string _tokenExpiryText = "";
+    /// <summary>True when the token has expired or runs out within a week (shown in red).</summary>
+    [ObservableProperty] private bool _tokenExpiryWarning;
+    [ObservableProperty] private bool _hasSavedToken;
+
+    private void ShowTokenExpiry()
+    {
+        var s = _main.Settings;
+        HasSavedToken = s.GitHubTokenProtected != null;
+        var now = DateTimeOffset.Now;
+        TokenExpiryText = HasSavedToken ? TokenExpiry.Describe(s.GitHubTokenHealth, s.GitHubTokenExpires, now) : "";
+        TokenExpiryWarning = HasSavedToken && TokenExpiry.NeedsAttention(s.GitHubTokenHealth, s.GitHubTokenExpires, now);
+    }
+
+    [RelayCommand]
+    private void OpenTokenList()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(MainViewModel.TokenListUrl) { UseShellExecute = true }); }
+        catch (Exception e) { TestResult = "Couldn't open the browser: " + e.Message; }
+    }
     [ObservableProperty] private string _blenderPath;
     [ObservableProperty] private string _blenderState;
 
@@ -270,7 +340,16 @@ public partial class SettingsViewModel : DialogBase
         TestResult = "Checking...";
         try
         {
-            var (login, problem) = await new GitHubSync("", "", Branch, token).WhoAmIAsync();
+            var check = await new GitHubSync("", "", Branch, token).CheckTokenAsync();
+            var (login, problem) = (check.Login, check.Problem);
+            var expiry = TokenExpiry.Describe(check.Health, check.Expires, DateTimeOffset.Now);
+            if (NewToken.Trim().Length == 0)
+            {
+                // Testing the saved token: keep what GitHub said so the expiry line and warnings are current.
+                _main.Settings.RecordTokenStatus(check.Health, check.Expires);
+                _main.Settings.Save();
+                ShowTokenExpiry();
+            }
             if (problem != null) { TestResult = problem; return; }
             if (Owner.Trim().Length == 0 && login != null) Owner = login;
             // Every repo the catalogue would go to: the master repo (optional) and each project's own repo.
@@ -280,10 +359,10 @@ public partial class SettingsViewModel : DialogBase
                 if (AssetLibrarian.Core.Sync.CatalogueTargets.Split(p.CatalogueRepo) is { } r && !repos.Contains(r)) repos.Add(r);
             if (repos.Count == 0)
             {
-                TestResult = $"The token works (account {login}). No repos to upload to yet: add a master repo here, or a repo for a project on the Projects page.";
+                TestResult = $"The token works (account {login}). {expiry} No repos to upload to yet: add a master repo here, or a repo for a project on the Projects page.";
                 return;
             }
-            var lines = new List<string>();
+            var lines = new List<string> { $"The token works (account {login}). {expiry}" };
             foreach (var (o, r) in repos)
                 lines.Add($"{o}/{r}: " + (await new GitHubSync(o, r, Branch, token).CheckAsync() ?? "OK, the token can write to it."));
             TestResult = string.Join("\n", lines);
@@ -313,11 +392,14 @@ public partial class SettingsViewModel : DialogBase
         s.GitHubOwner = Owner.Trim(); s.GitHubRepo = Repo.Trim(); s.GitHubBranch = Branch.Trim();
         s.AutoSyncAfterScan = AutoSync; s.UnityExportBase = ExportBase.Trim().TrimEnd('/');
         s.BlenderPath = BlenderPath.Trim().Trim('"') is { Length: > 0 } bp ? bp : null;
-        if (NewToken.Length > 0) s.SetToken(NewToken);
+        var newToken = NewToken.Trim().Length > 0;
+        if (newToken) s.SetToken(NewToken);
         s.AiProvider = AiProviderId; s.AiEndpoint = AiEndpoint.Trim(); s.AiModel = AiModel.Trim();
         if (NewAiKey.Trim().Length > 0) s.AiKeyProtected = AppSettings.Protect(NewAiKey);
         s.Save();
         _main.RefreshSmartTagCard();
+        // Learn the new token's expiry date in the background (warns if it's already close).
+        if (newToken) _ = _main.CheckTokenAsync();
         Close();
     }
 
@@ -362,5 +444,6 @@ public partial class SettingsViewModel : DialogBase
         _main.Settings.SetToken(null);
         _main.Settings.Save();
         TokenState = "Token removed.";
+        ShowTokenExpiry();
     }
 }

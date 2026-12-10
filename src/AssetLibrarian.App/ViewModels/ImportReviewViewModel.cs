@@ -113,6 +113,7 @@ public partial class ImportReviewViewModel : DialogBase
     public ObservableCollection<ReviewEntryItem> Entries { get; } = new();
     public ObservableCollection<EntrySection> Sections { get; } = new();
     [ObservableProperty] private bool _showKeepArchive = true;
+    [ObservableProperty] private string _discardSourceLabel = "Leave them out";
     [ObservableProperty] private string _keepArchiveHeading = "Original archive";
     public ObservableCollection<FormatButton> FormatButtons { get; } = new();
     [ObservableProperty] private string _formatText = "";
@@ -123,12 +124,30 @@ public partial class ImportReviewViewModel : DialogBase
         Selected = item;
     }
 
+    public IReadOnlyList<string> EntrySortChoices { get; } = new[] { "Name A to Z", "Name Z to A", "Size (largest first)", "Folder", "Unticked first" };
+    [ObservableProperty] private string _entrySort = "Name A to Z";
+    partial void OnEntrySortChanged(string value) => BuildSections();
+
+    private IEnumerable<ReviewEntryItem> SortEntries(IEnumerable<ReviewEntryItem> items)
+    {
+        var n = AssetLibrarian.Core.Preview.NaturalOrder.Instance;
+        static string FileName(ReviewEntryItem i) => System.IO.Path.GetFileName(i.Inner.TrimEnd('/'));
+        return EntrySort switch
+        {
+            "Name Z to A" => items.OrderByDescending(FileName, n),
+            "Size (largest first)" => items.OrderByDescending(i => i.Entry.Size),
+            "Folder" => items.OrderBy(i => i.Inner, n),
+            "Unticked first" => items.OrderBy(i => i.Include).ThenBy(FileName, n),
+            _ => items.OrderBy(FileName, n),
+        };
+    }
+
     private void BuildSections()
     {
         Sections.Clear();
         foreach (var g in Entries.GroupBy(e => FormatChoice.Section(e.Entry))
                      .OrderBy(g => Array.IndexOf(FormatChoice.SectionOrder, g.Key)))
-            Sections.Add(new EntrySection(this, g.Key, g));
+            Sections.Add(new EntrySection(this, g.Key, SortEntries(g)));
         FormatButtons.Clear();
         var formats = Review == null ? new() : FormatChoice.Formats(Review.Entries);
         foreach (var (ext, count) in formats)
@@ -310,11 +329,14 @@ public partial class ImportReviewViewModel : DialogBase
         ShowCopiedLicence(r);
         OnPropertyChanged(nameof(BuildLabel)); OnPropertyChanged(nameof(BuildNotes)); OnPropertyChanged(nameof(BuildConfirmed));
 
-        AskSource = r.HasSource && r.HasUnityPackage;
+        AskSource = r.HasSource;
+        DiscardSourceLabel = r.HasUnityPackage ? "Leave them out (the Unity package is enough)" : "Leave them out";
         _keepSource = r.Source == SourceChoice.KeepInSourceFolder; _discardSource = r.Source == SourceChoice.Discard;
         OnPropertyChanged(nameof(KeepSource)); OnPropertyChanged(nameof(DiscardSource));
         var src = r.Entries.Where(e => e.Role == EntryRole.Source).ToList();
-        SourceText = $"This pack has a Unity package and {src.Count} source file(s) ({CatalogueExporter.Bytes(src.Sum(e => e.Size))}), e.g. FBX and textures for editing in Blender.";
+        SourceText = r.HasUnityPackage
+            ? $"This pack has a Unity package and {src.Count} source file(s) ({CatalogueExporter.Bytes(src.Sum(e => e.Size))}), e.g. FBX and textures for editing in Blender."
+            : $"This pack has {src.Count} source file(s) ({CatalogueExporter.Bytes(src.Sum(e => e.Size))}): {SourceExamples(src)}. Kept, they go in the pack's _Source folder and are listed on the Source page.";
 
         _keepArchive = r.KeepArchive; OnPropertyChanged(nameof(KeepArchive));
         LicencePickedText = r.LicenceFromFile != null ? $"Using {Path.GetFileName(r.LicenceFromFile)} ({r.Licence})" : "";
@@ -331,11 +353,26 @@ public partial class ImportReviewViewModel : DialogBase
         ShowKeepArchive = true; KeepArchiveHeading = "Original archive";
         bool inside = PathSafety.IsInside(r.OriginalPath ?? r.SourcePath, _paths.Root);
         var what = r.OriginalPath != null ? "file" : "archive";
-        KeepArchiveText = inside
+        if (r.OriginalIsSource)
+        {
+            // A .blend: kept as the pack's source file, so it's on the Source page with the same pack and licence.
+            var name = Path.GetFileName(r.OriginalPath);
+            KeepArchiveHeading = "Original .blend (source file)";
+            KeepArchiveText = (inside ? $"Keep {name} as this pack's source file: it moves into the pack's _Source folder and is listed on the Source page. Unticked, it moves to _ToDelete, where you can still get it back."
+                                      : $"Keep a copy of {name} as this pack's source file, in the pack's _Source folder (needs {CatalogueExporter.Bytes(r.SourceBytes)} more), listed on the Source page. Unticked, the original stays where it is.");
+        }
+        else KeepArchiveText = inside
             ? $"Keep the original {what} in _Archives (uses {CatalogueExporter.Bytes(r.SourceBytes)}). Unticked, it moves to _ToDelete, where you can still get it back."
             : $"Keep a copy of the original {what} in _Archives (needs {CatalogueExporter.Bytes(r.SourceBytes)} more). Unticked, the original stays where it is.";
         Refresh();
         ShowPackIcon();
+    }
+
+    private static string SourceExamples(List<ReviewEntry> src)
+    {
+        var names = src.Select(e => e.Inner.Split('/') is { Length: > 1 } segs && SourceFiles.IsSourceFolderName(segs[0]) ? segs[0] + "/" : e.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(3).ToList();
+        return string.Join(", ", names) + (src.Count > names.Count && names.Count == 3 ? "..." : "");
     }
 
     /// <summary>Copies the screen's choices into the review and works out what's still missing.</summary>

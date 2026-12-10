@@ -23,7 +23,7 @@ public static class BatchSettings
         (SharedSetting.Licence, "Licence", "Each pack still needs its licence confirmed. Packs with their own licence file keep it."),
         (SharedSetting.Type, "Type", "Main area: 3D, Audio, Textures..."),
         (SharedSetting.Tags, "Tags you added", "Tags you typed are added to each pack. Tags the app suggested (e.g. Nature/Tree) describe one pack, so they aren't copied."),
-        (SharedSetting.SourceFiles, "Source files choice", "Keep in _Source or leave out. Only for packs with a Unity package and source files."),
+        (SharedSetting.SourceFiles, "Source files choice", "Keep in _Source or leave out. Only for packs that have source files."),
         (SharedSetting.KeepOriginal, "Keep original archive", "Whether the original archive (or files) is kept."),
         (SharedSetting.Format, "Model format (Only .fbx...)", "Where models come in several formats, keep the same one."),
     };
@@ -55,7 +55,7 @@ public static class BatchSettings
         if (what.Contains(SharedSetting.SourceFiles))
         {
             if (from.Source == SourceChoice.NotAsked) { }
-            else if (to.HasSource && to.HasUnityPackage) to.Source = from.Source;
+            else if (to.HasSource) to.Source = from.Source;
         }
         if (what.Contains(SharedSetting.KeepOriginal)) to.KeepArchive = from.KeepArchive;
         if (what.Contains(SharedSetting.Format) && from.OnlyFormat is { } ext

@@ -57,6 +57,17 @@ public partial class AssetItem : ObservableObject
 
     [ObservableProperty] private Bitmap? _thumbnail;
     public bool ThumbnailRequested { get; set; }
+
+    // ---------- Packages that open in the list ----------
+    /// <summary>0 for a file or package, 1 for a file shown inside an opened package.</summary>
+    public int Depth { get; init; }
+    public Avalonia.Thickness Indent => new(Depth * 26, 0, 0, 0);
+    /// <summary>For a package: the files inside it that passed the filters (shown when it's open).</summary>
+    public IReadOnlyList<AssetRecord>? Kids { get; init; }
+    public bool CanOpen => Kids is { Count: > 0 };
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Chevron))] private bool _isOpen;
+    public string Chevron => IsOpen ? "▾" : "▸";
+    public string InsideText => CanOpen ? $"{Kids!.Count:N0} inside" : "";
 }
 
 public partial class PackItem : ObservableObject
@@ -122,10 +133,35 @@ public sealed class LibraryView
     /// <summary>The .blend files parked in _Blend Sources (not in the catalogue), listed on the Source page.</summary>
     public List<AssetRecord> BlendSources { get; private set; } = new();
 
+    /// <summary>Packs whose files are all source files (see <see cref="PackInfo.IsSourceOnly"/>).</summary>
+    public HashSet<string> SourcePacks { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Packs with at least one file on the Source page / in the Library, so each page's pack list only offers packs it can show.</summary>
+    public HashSet<string> PacksWithSource { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> PacksWithLibraryFiles { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public bool IsSource(AssetRecord a) => AssetLibrarian.Core.Scanning.SourceFiles.IsSource(a, SourcePacks);
+
+    /// <summary>Works out which packs are source-only and which packs each page can show. Call after a pack's "all source files" choice changes.</summary>
+    public void RefreshSourceKeys()
+    {
+        PacksWithSource = new(StringComparer.OrdinalIgnoreCase);
+        PacksWithLibraryFiles = new(StringComparer.OrdinalIgnoreCase);
+        if (Catalogue == null) { SourcePacks = new(StringComparer.OrdinalIgnoreCase); return; }
+        AssetLibrarian.Core.Scanning.SourceFiles.MarkSourcePacks(Catalogue); // also for catalogues saved before the guess existed
+        SourcePacks = AssetLibrarian.Core.Scanning.SourceFiles.SourcePackKeys(Catalogue);
+        foreach (var a in Catalogue.Assets)
+        {
+            if (AssetLibrarian.Core.Scanning.PackDetector.InQuarantine(a.Path)) continue;
+            if (IsSource(a)) PacksWithSource.Add(a.PackKey); else PacksWithLibraryFiles.Add(a.PackKey);
+        }
+        foreach (var a in BlendSources) PacksWithSource.Add(a.PackKey);
+    }
+
     public void Rebuild()
     {
         try { BlendSources = Directory.Exists(Paths.Root) ? AssetLibrarian.Core.Scanning.SourceFiles.ListBlendSources(Paths) : new(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { BlendSources = new(); }
+        RefreshSourceKeys();
         Relations = Catalogue == null ? null : new AssetLibrarian.Core.Organising.RelationFinder(Catalogue);
         Groups = Catalogue == null || Relations == null ? null : new AssetLibrarian.Core.Organising.GroupIndex(Catalogue, Relations);
     }

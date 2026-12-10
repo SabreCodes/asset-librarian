@@ -53,7 +53,6 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _isIndeterminate;
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private string _selectedKind = "All kinds";
-    [ObservableProperty] private bool _includePackageContents = true;
     [ObservableProperty] private bool _showTiles;
     [ObservableProperty] private string _packFilter = "";
     [ObservableProperty] private PackItem? _selectedPack;
@@ -89,6 +88,7 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _editLicence = "";
     [ObservableProperty] private string _editDomain = "";
     [ObservableProperty] private string _editNotes = "";
+    [ObservableProperty] private bool _editSourceOnly;
     public string[] Domains => PackDetector.Domains;
 
     public void Initialise()
@@ -117,7 +117,8 @@ public partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Called by the setup page after it saved the settings.</summary>
-    public void FinishSetup(string next)
+    /// <param name="importInto">For "import": the library to import into. It opens without becoming the main library.</param>
+    public void FinishSetup(string next, string? importInto = null)
     {
         if (IsBusy) { Status = "Setup saved. It takes effect when the current job finishes; restart the app if the library doesn't switch."; return; }
         _views.Clear(); Paths = null; Catalogue = null;
@@ -127,9 +128,13 @@ public partial class MainViewModel : ObservableObject
         switch (next)
         {
             case "import":
+                if (importInto != null && Directory.Exists(importInto) && (Paths == null || !AppSettings.SamePath(importInto, Paths.Root)))
+                    OpenLibrary(importInto, makeMain: false);
                 Ui?.Navigate("import");
                 Status = "Setup saved. Click Import… to pick the archives or downloads to bring in.";
-                if (Paths != null && Catalogue == null) _ = ReadyForImport();
+                // Straight on to the import: the scan pop-up first if this library was never scanned, then the file picker.
+                // Posted so the setup page closes first.
+                if (Paths != null) Dispatcher.UIThread.Post(() => _ = ImportFilesCommand.ExecuteAsync(null));
                 break;
             case "scan": Ui?.Navigate("library"); if (Catalogue == null) ScanCommand.Execute(null); break;
             default: Ui?.Navigate("library"); break;
@@ -168,10 +173,11 @@ public partial class MainViewModel : ObservableObject
         return v;
     }
 
-    public void OpenLibrary(string root)
+    /// <param name="makeMain">False opens it for now only: the main library (the one the app opens with) stays as it was.</param>
+    public void OpenLibrary(string root, bool makeMain = true)
     {
         var entry = Settings.AddLibrary(root);
-        Settings.LibraryRoot = entry.Root;
+        if (makeMain || Settings.LibraryRoot == null) Settings.LibraryRoot = entry.Root;
         Settings.ViewAllLibraries = false;
         Settings.Save();
         _views.Clear();
@@ -226,21 +232,28 @@ public partial class MainViewModel : ObservableObject
 
     /// <summary>
     /// Importing needs the library scanned first (it checks for packs already there and where things go). When it isn't,
-    /// a pop-up offers to scan now and the import carries on afterwards. True when the library is ready.
+    /// a pop-up offers to scan it now (only this library, or every library) and the import carries on afterwards.
+    /// True when the library is ready.
     /// </summary>
     public async Task<bool> ReadyForImport()
     {
         if (Paths != null && Catalogue != null) return true;
         if (Paths == null || Ui == null || IsBusy) return NeedOneLibrary();
         var name = Settings.Libraries.FirstOrDefault(l => AppSettings.SamePath(l.Root, Paths.Root))?.Name ?? Path.GetFileName(Paths.Root.TrimEnd('\\', '/'));
-        bool scan = await Ui.Ask("Scan your library first",
-            $"Before you can import, the app needs to scan {name} once, so it knows what's already there and where new packs go. " +
-            "Scanning only reads your files; nothing is moved or changed. The first scan can take a few minutes on a big library.",
-            "Scan now", "Not now");
-        if (!scan) { Status = "Import needs a scanned library. Click Scan on the Library page (or Import… again) when you're ready."; return false; }
-        await Scan();
+        int others = Settings.Libraries.Count(l => !AppSettings.SamePath(l.Root, Paths.Root) && Directory.Exists(l.Root));
+        var message = $"Before you can import, the app needs to scan {name} once, so it knows what's already there and where new packs go. " +
+                      "Scanning only reads your files; nothing is moved or changed. The first scan can take a few minutes on a big library.";
+        if (others > 0)
+            message += $"\n\n'Scan this library' scans {name} only, so you can start importing sooner. " +
+                       $"'Scan all libraries' also rescans your other {(others == 1 ? "library" : $"{others} libraries")}" +
+                       (Settings.AutoSyncAfterScan && Settings.GetToken() != null ? " and then uploads the AI catalogue." : ".");
+        var choice = await Ui.Choose("Scan your library first", message,
+            others > 0 ? "Scan this library" : "Scan now", others > 0 ? "Scan all libraries" : null, "Not now");
+        if (choice == 0) { Status = "Import needs a scanned library. Click Scan on the Library page (or Import… again) when you're ready."; return false; }
+        if (choice == 2) await ScanEveryLibrary();
+        else await ScanCore(syncAfter: false); // the catalogue upload runs after the import's own scan instead
         if (Catalogue == null) return false;
-        Status = "Library scanned. " + Status;
+        Status = $"{name} scanned. " + Status;
         return true;
     }
 
@@ -274,7 +287,10 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task Scan()
+    private Task Scan() => ScanCore(syncAfter: true);
+
+    /// <param name="syncAfter">Upload the AI catalogue afterwards (when that's switched on in Settings).</param>
+    private async Task ScanCore(bool syncAfter)
     {
         if (Paths == null && _views.Count > 1)
         {
@@ -303,6 +319,33 @@ public partial class MainViewModel : ObservableObject
             Catalogue = cat;
             AfterCatalogueChanged();
             Status = $"Scan done: {cat.Assets.Count(a => !a.IsInContainer):N0} files, {cat.Assets.Count(a => a.IsInContainer):N0} items inside packages, {cat.Packs.Count} packs.";
+            if (syncAfter && Settings.AutoSyncAfterScan && Settings.GetToken() != null) await SyncCore(ct, quiet: true);
+        });
+    }
+
+    /// <summary>
+    /// Scans every library in the list one by one (the open one included), then uploads the AI catalogue once.
+    /// Used by "Scan all libraries" in the scan-before-import pop-up, while one library is open.
+    /// </summary>
+    private async Task ScanEveryLibrary()
+    {
+        if (Paths == null) { await ScanCore(syncAfter: true); return; }
+        var current = Paths;
+        await RunBusy("Scanning all libraries", async ct =>
+        {
+            var list = Settings.Libraries.Where(l => Directory.Exists(l.Root)).ToList();
+            int i = 0;
+            foreach (var e in list)
+            {
+                i++;
+                bool open = AppSettings.SamePath(e.Root, current.Root);
+                var paths = open ? current : new LibraryPaths(e.Root);
+                var previous = open ? Catalogue : await Task.Run(() => LoadView(e).Catalogue, ct);
+                var cat = await Task.Run(() => new Scanner(e.Root).Scan(previous, MakeProgress($"{e.Name} ({i} of {list.Count}): "), ct), ct);
+                await Task.Run(() => CatalogueStore.Save(paths, cat), ct);
+                if (open) { Catalogue = cat; AfterCatalogueChanged(); }
+            }
+            Status = $"Scanned {list.Count} libraries.";
             if (Settings.AutoSyncAfterScan && Settings.GetToken() != null) await SyncCore(ct, quiet: true);
         });
     }
@@ -331,7 +374,7 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    private IProgress<ScanProgress> MakeProgress()
+    private IProgress<ScanProgress> MakeProgress(string prefix = "")
     {
         var last = DateTime.MinValue;
         return new Progress<ScanProgress>(p =>
@@ -340,7 +383,7 @@ public partial class MainViewModel : ObservableObject
             last = DateTime.Now;
             IsIndeterminate = p.Total == 0;
             Progress = p.Total == 0 ? 0 : 100.0 * p.Done / p.Total;
-            Status = p.Total == 0 ? $"{p.Stage}..." : $"{p.Stage} {p.Done:N0}/{p.Total:N0}: {p.Current}";
+            Status = prefix + (p.Total == 0 ? $"{p.Stage}..." : $"{p.Stage} {p.Done:N0}/{p.Total:N0}: {p.Current}");
         });
     }
 
@@ -348,7 +391,6 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnSearchTextChanged(string value) => ApplyFilter();
     partial void OnSelectedKindChanged(string value) => ApplyFilter();
-    partial void OnIncludePackageContentsChanged(bool value) => ApplyFilter();
     partial void OnShowTilesChanged(bool value) => ApplyFilter();
     partial void OnBaseAssetsOnlyChanged(bool value) => ApplyFilter();
     partial void OnSourceModeChanged(bool value)
@@ -368,18 +410,58 @@ public partial class MainViewModel : ObservableObject
         var keep = SelectedPack?.Info?.Key;
         var keepView = SelectedPack?.View;
         Packs.Clear();
-        var all = _views.Where(v => v.Catalogue != null).SelectMany(v => v.Catalogue!.Packs.Where(p => !PackDetector.InQuarantine(p.Key)).Select(p => (v, p, Parked: false))).ToList();
+        // Each page only offers packs it has files for: a pack that is only a .blend isn't in the Library's list, and a pack
+        // with no source files isn't in the Source page's.
+        var all = _views.Where(v => v.Catalogue != null).SelectMany(v => v.Catalogue!.Packs
+            .Where(p => !PackDetector.InQuarantine(p.Key) && (SourceMode ? v.PacksWithSource : v.PacksWithLibraryFiles).Contains(p.Key))
+            .Select(p => (v, p, Parked: false))).ToList();
         if (all.Count == 0 && _views.All(v => v.Catalogue == null)) return;
         if (SourceMode)
             foreach (var v in _views.Where(v => v.Catalogue != null))
                 all.AddRange(SourceFiles.ParkedOnlyPacks(v.BlendSources, v.Catalogue!.Packs).Select(p => (v, p, Parked: true)));
         Packs.Add(new PackItem(null, $"All packs ({all.Count})"));
-        foreach (var (v, p, parked) in all.OrderBy(x => x.p.Domain).ThenBy(x => x.p.Vendor).ThenBy(x => x.p.Name))
+        foreach (var (v, p, parked) in all.OrderBy(x => x.p.Name, NaturalOrder.Instance).ThenBy(x => x.p.Vendor, NaturalOrder.Instance))
         {
             if (PackFilter.Length > 0 && !(p.Name + " " + p.Vendor + " " + p.Key).Contains(PackFilter, StringComparison.OrdinalIgnoreCase)) continue;
             Packs.Add(new PackItem(p, p.Name, v, parked));
         }
         SelectedPack = Packs.FirstOrDefault(p => p.Info?.Key == keep && p.View == keepView) ?? Packs.FirstOrDefault();
+    }
+
+    // ---------- Sort and packages that open ----------
+    public IReadOnlyList<string> SortChoices => ListSorting.FileChoices;
+    [ObservableProperty] private string _sortBy = ListSorting.FileChoices[0];
+    partial void OnSortByChanged(string value) => ApplyFilter();
+    /// <summary>Packages the user opened (true) or closed (false), by library and path. Kept while the app runs.</summary>
+    private readonly Dictionary<string, bool> _packageChoice = new(StringComparer.OrdinalIgnoreCase);
+    private static string PackageKey(LibraryView? v, string path) => (v?.Paths.Root ?? "") + "|" + path;
+
+    /// <summary>Opens or closes a package row in the list, in place (the selection and preview stay).</summary>
+    [RelayCommand]
+    public void ToggleOpen(AssetItem? pkg)
+    {
+        if (pkg is not { CanOpen: true }) return;
+        var at = Assets.IndexOf(pkg);
+        if (at < 0) return;
+        var open = !pkg.IsOpen;
+        _packageChoice[PackageKey(pkg.View, pkg.Record.Path)] = open;
+        pkg.IsOpen = open;
+        if (open)
+        {
+            var packs = pkg.View?.Catalogue?.PackIndex();
+            int i = at + 1;
+            foreach (var k in pkg.Kids!) Assets.Insert(i++, new AssetItem(k, packs?.GetValueOrDefault(k.PackKey), pkg.View) { Depth = 1 });
+        }
+        else
+            while (at + 1 < Assets.Count && Assets[at + 1].Depth > 0) Assets.RemoveAt(at + 1);
+    }
+
+    /// <summary>Tiles view: double-clicking a package shows it opened in the list view.</summary>
+    public void OpenInList(AssetItem pkg)
+    {
+        _packageChoice[PackageKey(pkg.View, pkg.Record.Path)] = true;
+        ShowTiles = false;
+        Ui?.SelectAssets(new HashSet<string> { pkg.Record.Id }, revealMissing: false);
     }
 
     private void ApplyFilter()
@@ -389,7 +471,9 @@ public partial class MainViewModel : ObservableObject
         var words = string.IsNullOrWhiteSpace(SearchText) ? Array.Empty<string>() : SearchText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         bool kindSet = SelectedKind != "All kinds" && Enum.TryParse<AssetKind>(SelectedKind, out _);
         var kind = kindSet ? Enum.Parse<AssetKind>(SelectedKind) : AssetKind.Other;
-        var all = new List<(AssetRecord A, LibraryView V)>();
+        var all = new List<AssetRecord>();
+        var viewOf = new Dictionary<AssetRecord, LibraryView>(ReferenceEqualityComparer.Instance);
+        var packagesAt = new Dictionary<string, AssetRecord>(StringComparer.OrdinalIgnoreCase);
         int hidden = 0, sources = 0;
         foreach (var v in _views.Where(v => v.Catalogue != null))
         {
@@ -397,31 +481,67 @@ public partial class MainViewModel : ObservableObject
             // Files in _ToDelete are on their way out: the Delete list page deals with them, browsing doesn't show them.
             IEnumerable<AssetRecord> q = v.Catalogue!.Assets.Where(a => !PackDetector.InQuarantine(a.Path));
             // Source files (.blend, .psd, _Source folders...) have their own page; the Library lists the rest.
-            if (SourceMode) q = q.Where(SourceFiles.IsSource).Concat(v.BlendSources);
-            else q = q.Where(a => { if (!SourceFiles.IsSource(a)) return true; sources++; return false; });
+            if (SourceMode) q = q.Where(v.IsSource).Concat(v.BlendSources);
+            else q = q.Where(a => { if (!v.IsSource(a)) return true; sources++; return false; });
             if (SelectedPack?.Info is { } pi) q = q.Where(a => a.PackKey.Equals(pi.Key, StringComparison.OrdinalIgnoreCase));
-            if (!IncludePackageContents) q = q.Where(a => !a.IsInContainer);
-            if (kindSet) q = q.Where(a => a.Kind == kind);
+            var scoped = q.ToList();
+            foreach (var a in scoped.Where(a => !a.IsInContainer && a.Kind is AssetKind.UnityPackage or AssetKind.Archive)) { packagesAt.TryAdd(PackageKey(v, a.Path), a); viewOf[a] = v; }
+            // Tiles show packages as one tile each; the list opens them.
+            if (ShowTiles) scoped = scoped.Where(a => !a.IsInContainer).ToList();
+            IEnumerable<AssetRecord> m = scoped;
+            if (kindSet) m = m.Where(a => a.Kind == kind);
             // Name, path and tags: matching the pack name too would return every file in a pack. Tags match broad or specific ("vehicle", "car").
             if (words.Length > 0)
-                q = q.Where(a => words.All(w => a.Name.Contains(w, StringComparison.OrdinalIgnoreCase)
+                m = m.Where(a => words.All(w => a.Name.Contains(w, StringComparison.OrdinalIgnoreCase)
                                                 || (a.InnerPath ?? a.Path).Contains(w, StringComparison.OrdinalIgnoreCase)
                                                 || a.Tags.Any(t => Tags.Matches(t, w))));
-            foreach (var a in q)
+            foreach (var a in m)
             {
                 // Models only: just 3D models (and .blend files, plus the packages themselves). A model's textures and
                 // materials are in its Related list.
                 // Picking a kind in the dropdown wins, so "Texture" still lists textures with the button on.
                 if (BaseAssetsOnly && !kindSet && !IsModelLike(a)) { hidden++; continue; }
-                all.Add((a, v));
+                all.Add(a);
+                viewOf[a] = v;
             }
         }
-        int cap = ShowTiles ? MaxTiles : MaxListed;
+        var sort = ListSorting.Parse(SortBy);
         var packIndex = _views.ToDictionary(v => v, v => v.Catalogue?.PackIndex() ?? new());
-        foreach (var (a, v) in all.Take(cap)) Assets.Add(new AssetItem(a, packIndex[v].GetValueOrDefault(a.PackKey), v));
-        ResultCount = (all.Count > cap ? $"{all.Count:N0} matches, showing the first {cap:N0} (narrow the search)" : $"{all.Count:N0} items") +
+        PackInfo? PackOf(AssetRecord a) => viewOf.TryGetValue(a, out var v) ? packIndex[v].GetValueOrDefault(a.PackKey) : null;
+        string PackName(AssetRecord a) => PackOf(a)?.Name ?? a.PackKey;
+        int cap = ShowTiles ? MaxTiles : MaxListed;
+        int total, insideCount = 0;
+        if (ShowTiles)
+        {
+            total = all.Count;
+            foreach (var a in ListSorting.Sort(all, sort, PackName).Take(cap)) Assets.Add(new AssetItem(a, PackOf(a), viewOf[a]));
+        }
+        else
+        {
+            var filtering = words.Length > 0 || kindSet;
+            // Keys include the library, so same-named packages in two libraries stay apart.
+            var rows = PackageTree.Build(all, sort, PackName, k => packagesAt.GetValueOrDefault(k),
+                k => _packageChoice.TryGetValue(k, out var c) ? c : null,
+                filtering, a => PackageKey(viewOf.GetValueOrDefault(a), a.Path));
+            total = rows.Count(r => r.Depth == 0);
+            insideCount = all.Count(a => a.IsInContainer);
+            foreach (var r in rows.Take(cap))
+            {
+                var v = viewOf.GetValueOrDefault(r.Record);
+                Assets.Add(new AssetItem(r.Record, PackOf(r.Record), v) { Depth = r.Depth, Kids = r.Kids, IsOpen = r.Open });
+            }
+        }
+        ResultCount = (total > cap ? $"{total:N0} matches, showing the first {cap:N0} (narrow the search)" : $"{total:N0} items") +
+                      (insideCount > 0 ? $" · {insideCount:N0} inside packages (▸ opens one)" : "") +
                       (hidden > 0 ? $" · {hidden:N0} other files hidden by Models only (textures, materials, prefabs...)" : "") +
                       (!SourceMode && sources > 0 ? $" · {sources:N0} source files are on the Source page" : "");
+        // The preview follows the list: a file that is no longer listed (another pack picked) isn't left showing.
+        if (Current is { } cur && !Assets.Any(x => x.View == cur.View && x.Record.Id.Equals(cur.Record.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            Selection.Clear();
+            SelectionText = "";
+            Current = null;
+        }
     }
 
     /// <summary>What "Models only" keeps: meshes, .blend files and other editable originals (on the Source page), and
@@ -496,6 +616,15 @@ public partial class MainViewModel : ObservableObject
             await pc.LoadAsync();
             return;
         }
+        if (ext == ".blend")
+        {
+            // One inside a zip or package is copied out to the app's scratch folder first.
+            var blendFile = a.IsInContainer ? await Task.Run(() => ContainerAccess.LocalFile(a, paths)) : paths.Full(a.Path);
+            if (item != Current) return;
+            if (blendFile == null) { Details += "\nCouldn't get the .blend out of its package for a preview."; return; }
+            await ShowBlendPreview(item, blendFile, paths);
+            return;
+        }
         bool image = Classifier.IsPreviewableImage(ext), model = Classifier.IsPreviewableModel(ext), audio = a.Kind == AssetKind.Audio, text = Classifier.IsText(ext) || ext is ".xlsx";
         if (!(image || model || audio || text)) return;
 
@@ -542,6 +671,35 @@ public partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             Details += "\nPreview failed: " + ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// A .blend on the Source page: Blender exports the whole scene as one model in the app's scratch folder (the .blend
+    /// is only read, never saved), so you see every model in the file together. Reused until the file changes.
+    /// </summary>
+    private async Task ShowBlendPreview(AssetItem item, string full, LibraryPaths paths)
+    {
+        var blender = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(Settings.BlenderPath);
+        if (blender == null) { Details += "\nInstall Blender (free, blender.org) to preview .blend files, or set its path in ⚙ Settings."; return; }
+        var fi = new FileInfo(full);
+        if (!fi.Exists) { Details += "\nThe file isn't there any more (scan again)."; return; }
+        try
+        {
+            Status = $"Asking Blender for a preview of {fi.Name} (a few seconds the first time)...";
+            var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{full}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|colours")))[..16];
+            var fbx = await AssetLibrarian.Core.Blender.BlendSplitter.PreviewAsync(blender, full, Path.Combine(paths.TempDir, "blend-preview", key));
+            var m = await Task.Run(() => ModelPreview.Load(fbx));
+            if (item != Current) return;
+            Viewer.Show(m, Array.Empty<TextureOption>());
+            IsModelPreview = true;
+            Details += $"\nPreview: everything in the .blend together ({m.Meshes.Count} meshes, {m.Triangles:N0} triangles). Blender only reads the file.";
+            Status = "Ready.";
+        }
+        catch (Exception ex)
+        {
+            if (item == Current) Details += "\nPreview failed: " + ex.Message;
+            Status = "Ready.";
         }
     }
 
@@ -745,10 +903,10 @@ public partial class MainViewModel : ObservableObject
         var packs = cat.PackIndex();
         SearchText = "";
         SelectedKind = "All kinds";
-        IncludePackageContents = true;
         SelectedPack = Packs.FirstOrDefault();
         Assets.Clear();
-        foreach (var a in cat.Assets.Where(a => set.Contains(a.Id) && !PackDetector.InQuarantine(a.Path))) Assets.Add(new AssetItem(a, packs.GetValueOrDefault(a.PackKey), view));
+        foreach (var a in ListSorting.Sort(cat.Assets.Where(a => set.Contains(a.Id) && !PackDetector.InQuarantine(a.Path)), ListSorting.Parse(SortBy)))
+            Assets.Add(new AssetItem(a, packs.GetValueOrDefault(a.PackKey), view));
         ResultCount = $"{Assets.Count} items (selection + what it needs)";
     }
 
@@ -811,6 +969,7 @@ public partial class MainViewModel : ObservableObject
     {
         PackEditable = p != null;
         EditName = p?.Name ?? ""; EditVendor = p?.Vendor ?? ""; EditLicence = p?.Licence ?? ""; EditDomain = p?.Domain ?? ""; EditNotes = p?.Notes ?? "";
+        EditSourceOnly = p?.IsSourceOnly ?? false;
     }
 
     [RelayCommand]
@@ -819,9 +978,19 @@ public partial class MainViewModel : ObservableObject
         if (SelectedPack is not { Parked: false, Info: { } p, View: { Catalogue: { } cat } view }) return;
         p.Name = EditName.Trim(); p.Vendor = EditVendor.Trim(); p.Licence = EditLicence.Trim(); p.Domain = EditDomain; p.Notes = EditNotes;
         p.UserEdited = true;
+        bool sourceChanged = EditSourceOnly != p.IsSourceOnly;
+        if (sourceChanged) p.SourceOnly = EditSourceOnly;
         CatalogueStore.Save(view.Paths, cat);
         SelectedPack.Label = p.Name;
-        Status = $"Saved details for {p.Name}. Tidy-up will use the new name.";
+        Status = $"Saved details for {p.Name}. Tidy-up will use the new name." +
+                 (sourceChanged ? (p.IsSourceOnly ? " Its files are now on the Source page." : " Its files are back in the Library.") : "");
+        if (sourceChanged)
+        {
+            // Nothing moves on disk: only which page lists the files changes.
+            view.RefreshSourceKeys();
+            RefreshPacks();
+            ApplyFilter();
+        }
     }
 
     // ---------- Organise, duplicates, delete list, undo ----------
@@ -932,13 +1101,28 @@ public partial class MainViewModel : ObservableObject
         });
     }
 
+    private List<(string Text, DateTime Time, string Label, int Moves)> _undoRows = new();
+    public static IReadOnlyList<string> HistorySorts { get; } = new[] { "Newest first", "Oldest first", "Name A to Z", "Most moves first" };
+    public IReadOnlyList<string> HistorySortChoices => HistorySorts;
+    [ObservableProperty] private string _historySort = HistorySorts[0];
+
+    /// <summary>The History list in the chosen order (newest first unless changed).</summary>
+    public List<string> SortedHistory() => (HistorySort switch
+    {
+        "Oldest first" => _undoRows.OrderBy(r => r.Time),
+        "Name A to Z" => _undoRows.OrderBy(r => r.Label, NaturalOrder.Instance).ThenByDescending(r => r.Time),
+        "Most moves first" => _undoRows.OrderByDescending(r => r.Moves).ThenByDescending(r => r.Time),
+        _ => _undoRows.OrderByDescending(r => r.Time),
+    }).Select(r => r.Text).ToList();
+
     [RelayCommand]
     private async Task Undo()
     {
         if (Ui == null || !NeedOneLibrary()) return;
         var batches = new FileOps(Paths).UndoableBatches();
         if (batches.Count == 0) { Status = "Nothing to undo."; return; }
-        var pick = await Ui.PickUndo(batches.Take(20).Select(b => $"{b.Time:g}  {b.Label}  ({b.Moves} moves)  [{b.Batch}]").ToList());
+        _undoRows = batches.Take(50).Select(b => (Text: $"{b.Time:g}  {b.Label}  ({b.Moves} moves)  [{b.Batch}]", b.Time, b.Label, b.Moves)).ToList();
+        var pick = await Ui.PickUndo(SortedHistory());
         if (pick == null) return;
         var batch = batches.First(b => pick.EndsWith($"[{b.Batch}]")).Batch;
         await RunBusy("Undoing", async ct =>
@@ -1304,8 +1488,10 @@ public partial class MainViewModel : ObservableObject
             return;
         }
         int changed = 0; var problems = new List<string>();
+        bool rejected = false;
         foreach (var up in plan)
         {
+            if (rejected) { problems.Add($"{up.Owner}/{up.Repo}: skipped, GitHub rejected the token."); continue; }
             Status = $"Uploading catalogue to {up.Owner}/{up.Repo}...";
             try
             {
@@ -1313,11 +1499,18 @@ public partial class MainViewModel : ObservableObject
                     .PushAsync(up.Files, "Asset catalogue: " + up.Label, new Progress<string>(x => Status = x), ct, up.Folders);
                 if (res.Changed) changed++;
             }
+            catch (Exception e) when (IsUnauthorized(e))
+            {
+                // The same token goes to every repo, so the rest would fail too.
+                rejected = true;
+                problems.Add($"{up.Owner}/{up.Repo}: GitHub rejected the token (expired or revoked). Paste a new one in Settings.");
+            }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
             {
                 problems.Add($"{up.Owner}/{up.Repo}: {e.Message}");
             }
         }
+        if (rejected) _ = Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(TokenRejectedAsync);
         Status = problems.Count > 0
             ? $"Catalogue sync: {plan.Count - problems.Count} of {plan.Count} repo(s) done. Problem: {problems[0]}"
             : changed > 0 ? $"Catalogue synced to {plan.Count} GitHub repo(s), branch {Settings.GitHubBranch}. Your AI agent can read it now."

@@ -23,6 +23,57 @@ public partial class LibraryPage : UserControl
         {
             if (e.Container.DataContext is AssetItem item && DataContext is MainViewModel vm) _ = vm.RequestThumbnail(item);
         };
+        RightClick.Attach<AssetItem>(AssetList, i => MenuFor(AssetList, i));
+        // Double-click: a package opens or closes in the list; in tiles it opens in the list view.
+        AssetList.DoubleTapped += (_, e) =>
+        {
+            if (RightClick.ItemAt(e.Source as Visual, AssetList).Item is AssetItem { CanOpen: true } p && e.Source is not Button) Vm.ToggleOpen(p);
+        };
+        TileList.DoubleTapped += (_, e) =>
+        {
+            if (RightClick.ItemAt(e.Source as Visual, TileList).Item is AssetItem { Record.Kind: AssetLibrarian.Core.Model.AssetKind.UnityPackage or AssetLibrarian.Core.Model.AssetKind.Archive } p) Vm.OpenInList(p);
+        };
+        RightClick.Attach<AssetItem>(TileList, i => MenuFor(TileList, i));
+    }
+
+    /// <summary>
+    /// The right-click menu of a file. Right-clicking a file that isn't selected selects just it (like Explorer);
+    /// right-clicking inside the selection keeps it, and the menu acts on all of it.
+    /// </summary>
+    public IList<MenuEntry?> MenuFor(ListBox list, AssetItem item)
+    {
+        var vm = Vm;
+        if (!list.SelectedItems!.Contains(item))
+        {
+            _syncingSelection = true;
+            list.SelectedItems.Clear();
+            list.SelectedItems.Add(item);
+            _syncingSelection = false;
+            vm.OnSelectionChanged(new[] { item });
+        }
+        var n = list.SelectedItems.Count;
+        var many = n > 1 ? $" ({n})" : "";
+        var projects = vm.AddToProjectMenu.Select(p => (MenuEntry?)new MenuEntry(p.Project.Name, () => p.Command.Execute(p.Project))).ToList();
+        var single = n == 1;
+        return new List<MenuEntry?>
+        {
+            item.CanOpen && single ? new MenuEntry(item.IsOpen ? "▾ Hide what's inside" : "▸ Show what's inside", () => vm.ToggleOpen(item)) : null,
+            new("📂 Open", () => vm.OpenExternallyCommand.Execute(null), single),
+            new("🗂 Show in folder", () => vm.ShowInExplorerCommand.Execute(null), single),
+            null,
+            projects.Count > 0
+                ? new MenuEntry("🎮 Add to project" + many, null, Children: projects)
+                : new MenuEntry("🎮 Add to a project…" + many, () => vm.AddToProjectCommand.Execute(null)),
+            new("🔗 Select with related", () => vm.SelectRelatedCommand.Execute(null)),
+            item.Record.Kind == AssetLibrarian.Core.Model.AssetKind.Model && single
+                ? new MenuEntry("🧩 Link other variations…", () => vm.LinkVariationsCommand.Execute(null)) : null,
+            new("🏷 Edit tags" + many, () => { TagsSection.IsExpanded = true; TagsBox.Focus(); TagsBox.SelectAll(); }),
+            null,
+            new("Copy name" + (n > 1 ? "s" : ""), () => _ = vm.CopySelection(false)),
+            new("Copy path" + (n > 1 ? "s" : ""), () => _ = vm.CopySelection(true)),
+            null,
+            new("🗑 Delete" + many + "…", () => vm.AskDeleteSelectedCommand.Execute(null)),
+        };
     }
 
     private MainViewModel Vm => (MainViewModel)DataContext!;

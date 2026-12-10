@@ -33,10 +33,19 @@ public partial class PackageSection : ObservableObject
     public Action<PackageSection, PackageItem?>? Picked { get; set; }
     partial void OnSelectedChanged(PackageItem? value) => Picked?.Invoke(this, value);
 
-    public void Filter(string text)
+    public void Filter(string text, string sort = "Name A to Z")
     {
         Items.Clear();
-        foreach (var i in All.Where(i => text.Length == 0 || i.Path.Contains(text, StringComparison.OrdinalIgnoreCase)).Take(2000)) Items.Add(i);
+        var name = AssetLibrarian.Core.Preview.NaturalOrder.Instance;
+        var q = All.Where(i => text.Length == 0 || i.Path.Contains(text, StringComparison.OrdinalIgnoreCase));
+        q = sort switch
+        {
+            "Name Z to A" => q.OrderByDescending(i => i.Name, name),
+            "Size (largest first)" => q.OrderByDescending(i => i.Size),
+            "Folder" => q.OrderBy(i => i.Folder, name).ThenBy(i => i.Name, name),
+            _ => q.OrderBy(i => i.Name, name),
+        };
+        foreach (var i in q.Take(2000)) Items.Add(i);
         OnPropertyChanged(nameof(Header));
     }
 }
@@ -95,7 +104,11 @@ public partial class PackageContentsViewModel : ObservableObject
         catch (Exception e) { PreviewInfo += "\nCan't play this file: " + e.Message; }
     }
 
-    partial void OnSearchChanged(string value) { foreach (var s in Sections) s.Filter(value.Trim()); }
+    partial void OnSearchChanged(string value) { foreach (var s in Sections) s.Filter(value.Trim(), SortBy); }
+
+    public IReadOnlyList<string> SortChoices { get; } = new[] { "Name A to Z", "Name Z to A", "Size (largest first)", "Folder" };
+    [ObservableProperty] private string _sortBy = "Name A to Z";
+    partial void OnSortByChanged(string value) { foreach (var s in Sections) s.Filter(Search.Trim(), value); }
 
     private static readonly string[] Order = { "Models", "Prefabs", "Textures", "Materials", "Sounds", "Animations", "Scenes", "Shaders", "Scripts", "Other" };
 
@@ -129,7 +142,7 @@ public partial class PackageContentsViewModel : ObservableObject
             foreach (var g in groups)
             {
                 var s = new PackageSection { Name = g.Key, All = g.ToList(), IsExpanded = g.Key == "Models", Picked = OnPicked };
-                s.Filter("");
+                s.Filter("", SortBy);
                 Sections.Add(s);
             }
             if (_items.Count == 0) Summary = $"This {Noun} has no files in it.";
@@ -149,17 +162,6 @@ public partial class PackageContentsViewModel : ObservableObject
             return ContainerAccess.ExtractArchiveToTemp(_pkg!, list.Concat(extra).Select(i => i.Id).Distinct().ToList(), _temp, ct);
         }
         return UnityPackageReader.ExtractManyToTemp(_pkg!, list.GroupBy(i => i.Id).ToDictionary(g => g.Key, g => System.IO.Path.GetExtension(g.First().Path)), _temp, ct);
-    }
-
-    /// <summary>Hides the preview so the list gets its room back.</summary>
-    [CommunityToolkit.Mvvm.Input.RelayCommand]
-    private void ClosePreview()
-    {
-        _previewCts?.Cancel();
-        HasPreview = false; ResetPreview();
-        _picking = true;
-        foreach (var s in Sections) s.Selected = null;
-        _picking = false;
     }
 
     private bool _picking;
@@ -184,7 +186,7 @@ public partial class PackageContentsViewModel : ObservableObject
         var cts = _previewCts = new CancellationTokenSource();
         ResetPreview();
         HasPreview = true;
-        PreviewInfo = $"{item.Path}\n{item.Kind}, {item.SizeText}";
+        PreviewInfo = $"{item.Path} · {item.Kind}, {item.SizeText}";
         if (_pkg == null) return;
         var ext = System.IO.Path.GetExtension(item.Path);
         try
@@ -205,7 +207,7 @@ public partial class PackageContentsViewModel : ObservableObject
                 if (cts.IsCancellationRequested) return;
                 PreviewText = null;
                 Viewer.Show(m, options); IsModelPreview = true;
-                PreviewInfo += $"\n{m.Triangles:N0} triangles, {m.Meshes.Count} meshes" + (m.Bones > 0 ? ", rigged" : "") + (m.Animations > 0 ? $", {m.Animations} animation(s)" : "");
+                PreviewInfo += $" · {m.Triangles:N0} triangles, {m.Meshes.Count} meshes" + (m.Bones > 0 ? ", rigged" : "") + (m.Animations > 0 ? $", {m.Animations} animation(s)" : "");
             }
             else if (item.Kind == AssetKind.Audio)
             {

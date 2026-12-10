@@ -39,6 +39,24 @@ public partial class MainViewModel
     [ObservableProperty] private string _packDomain = "All areas";
     [ObservableProperty] private bool _packsNeedingLicenceOnly;
     [ObservableProperty] private string _packBrowserSummary = "";
+    public IReadOnlyList<string> PackSortChoices { get; } = new[] { "Name A to Z", "Name Z to A", "Vendor", "Size (largest first)", "Needs a licence first", "Area" };
+    [ObservableProperty] private string _packSort = "Name A to Z";
+    partial void OnPackSortChanged(string value) => RefreshPackCards();
+
+    private IEnumerable<PackInfo> SortPacks(IEnumerable<PackInfo> packs)
+    {
+        var name = AssetLibrarian.Core.Preview.NaturalOrder.Instance;
+        static bool Unlicensed(PackInfo p) => string.IsNullOrWhiteSpace(p.Licence) || p.Licence == "Unknown";
+        return PackSort switch
+        {
+            "Name Z to A" => packs.OrderByDescending(p => p.Name, name),
+            "Vendor" => packs.OrderBy(p => p.Vendor, name).ThenBy(p => p.Name, name),
+            "Size (largest first)" => packs.OrderByDescending(p => p.TotalBytes),
+            "Needs a licence first" => packs.OrderByDescending(Unlicensed).ThenBy(p => p.Name, name),
+            "Area" => packs.OrderBy(p => p.Domain).ThenBy(p => p.Name, name),
+            _ => packs.OrderBy(p => p.Name, name),
+        };
+    }
 
     partial void OnPackSearchChanged(string value) => RefreshPackCards();
     partial void OnPackDomainChanged(string value) => RefreshPackCards();
@@ -75,7 +93,7 @@ public partial class MainViewModel
         {
             var byPack = v.Catalogue!.Assets.GroupBy(a => a.PackKey, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-            foreach (var p in v.Catalogue.Packs.Where(p => !PackDetector.InQuarantine(p.Key)).OrderBy(p => p.Domain).ThenBy(p => p.Vendor).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase))
+            foreach (var p in SortPacks(v.Catalogue.Packs.Where(p => !PackDetector.InQuarantine(p.Key))))
             {
                 total++;
                 var files = byPack.GetValueOrDefault(p.Key) ?? new List<AssetRecord>();
@@ -94,20 +112,45 @@ public partial class MainViewModel
                 PackCards.Add(card);
             }
         }
+        if (_views.Count(v => v.Catalogue != null) > 1)
+        {
+            // Several libraries: one list in the chosen order, not one library after another.
+            var order = SortPacks(PackCards.Select(c => c.Info)).ToList();
+            var sorted = PackCards.OrderBy(c => order.IndexOf(c.Info)).ToList();
+            PackCards.Clear(); foreach (var c in sorted) PackCards.Add(c);
+        }
         PackBrowserSummary = total == 0 ? "No packs yet. Import some, or scan your library."
             : $"{PackCards.Count:N0} of {total:N0} packs" + (unlicensed > 0 ? $" · {unlicensed:N0} still need a licence" : " · every pack has a licence");
     }
 
-    /// <summary>Opens a pack: Library shows just its assets.</summary>
+    /// <summary>
+    /// Opens a pack: Library shows just its assets, or the Source page when all it has is source files (a .blend, a
+    /// SourceFiles zip). Its cover (or first model) is picked, so the preview shows this pack and not the last file you looked at.
+    /// </summary>
     [RelayCommand]
     private void OpenPack(PackCard? card)
     {
         if (card == null) return;
+        var key = card.Info.Key;
+        var page = card.View.PacksWithLibraryFiles.Contains(key) || !card.View.PacksWithSource.Contains(key) ? "library" : "source";
         if (!string.IsNullOrEmpty(PackFilter)) PackFilter = "";
-        var item = Packs.FirstOrDefault(p => p.Info?.Key == card.Info.Key && (p.View == null || p.View == card.View));
-        if (item == null) { RefreshPacks(); item = Packs.FirstOrDefault(p => p.Info?.Key == card.Info.Key && p.View == card.View); }
-        if (item != null) SelectedPack = item;
         SearchText = "";
-        Ui.Navigate("library");
+        if (SourceMode != (page == "source")) SourceMode = page == "source";
+        var item = Packs.FirstOrDefault(p => p.Info?.Key == key && p.View == card.View);
+        if (item == null) { RefreshPacks(); item = Packs.FirstOrDefault(p => p.Info?.Key == key && p.View == card.View); }
+        if (item != null) SelectedPack = item;
+        Ui?.Navigate(page);
+        var first = FirstToPreview(card);
+        if (first != null) Ui?.SelectAssets(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { first.Record.Id }, revealMissing: false);
+    }
+
+    /// <summary>What to show first when a pack is opened: its cover if listed, else its first model or .blend, else its first file.</summary>
+    private AssetItem? FirstToPreview(PackCard card)
+    {
+        var listed = Assets.Where(a => a.View == card.View).ToList();
+        return listed.FirstOrDefault(a => card.Cover != null && a.Record.Id.Equals(card.Cover.Record.Id, StringComparison.OrdinalIgnoreCase))
+               ?? listed.Where(a => a.Record.Kind is AssetKind.Model or AssetKind.SourceArt && !a.Record.IsInContainer)
+                        .OrderBy(a => a.Record.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault()
+               ?? listed.FirstOrDefault();
     }
 }

@@ -143,6 +143,28 @@ public partial class MainViewModel
         return v.Catalogue == null ? null : v;
     }
 
+    public IReadOnlyList<string> LinkSortChoices { get; } = new[] { "Name A to Z", "Name Z to A", "Kind", "Newest linked first", "Needs attention first" };
+    [ObservableProperty] private string _linkSort = "Name A to Z";
+    partial void OnLinkSortChanged(string value)
+    {
+        var order = LinkSort == "Needs attention first"
+            ? ProjectLinks.OrderByDescending(i => i.HasProblem).ThenBy(i => i.Name, AssetLibrarian.Core.Preview.NaturalOrder.Instance).ToList()
+            : SortLinks(ProjectLinks.Select(i => i.Link)).Select(l => ProjectLinks.First(i => i.Link == l)).ToList();
+        ProjectLinks.Clear(); foreach (var i in order) ProjectLinks.Add(i);
+    }
+
+    private IEnumerable<ProjectLink> SortLinks(IEnumerable<ProjectLink> links)
+    {
+        var name = AssetLibrarian.Core.Preview.NaturalOrder.Instance;
+        return LinkSort switch
+        {
+            "Name Z to A" => links.OrderByDescending(l => l.Name, name),
+            "Kind" => links.OrderBy(l => l.Kind.ToString()).ThenBy(l => l.Name, name),
+            "Newest linked first" => links.OrderByDescending(l => l.Added),
+            _ => links.OrderBy(l => l.Name, name),
+        };
+    }
+
     internal void LoadProjectLinks()
     {
         ProjectLinks.Clear();
@@ -157,7 +179,7 @@ public partial class MainViewModel
         try { _manifest = ProjectSync.Load(project); }
         catch (Exception e) { ProjectSummary = $"Couldn't read {ProjectSync.ManifestName}: {e.Message}"; return; }
         var libs = new Dictionary<string, LibraryView?>(StringComparer.OrdinalIgnoreCase);
-        foreach (var l in _manifest.Links.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase))
+        foreach (var l in SortLinks(_manifest.Links))
         {
             if (!libs.TryGetValue(l.Library, out var lib)) libs[l.Library] = lib = LibraryFor(l.Library);
             var has = lib?.Catalogue != null && ProjectSync.Resolve(l, lib.Catalogue) != null;
