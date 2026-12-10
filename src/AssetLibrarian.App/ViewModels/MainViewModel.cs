@@ -437,7 +437,7 @@ public partial class MainViewModel : ObservableObject
             else q = q.Where(a => { if (!SourceFiles.IsSource(a)) return true; sources++; return false; });
             if (SelectedPack?.Info is { } pi) q = q.Where(a => a.PackKey.Equals(pi.Key, StringComparison.OrdinalIgnoreCase));
             var scoped = q.ToList();
-            foreach (var a in scoped.Where(a => !a.IsInContainer && a.Kind is AssetKind.UnityPackage or AssetKind.Archive)) { packagesAt.TryAdd(a.Path, a); viewOf[a] = v; }
+            foreach (var a in scoped.Where(a => !a.IsInContainer && a.Kind is AssetKind.UnityPackage or AssetKind.Archive)) { packagesAt.TryAdd(PackageKey(v, a.Path), a); viewOf[a] = v; }
             // Tiles show packages as one tile each; the list opens them.
             if (ShowTiles) scoped = scoped.Where(a => !a.IsInContainer).ToList();
             IEnumerable<AssetRecord> m = scoped;
@@ -471,9 +471,10 @@ public partial class MainViewModel : ObservableObject
         else
         {
             var filtering = words.Length > 0 || kindSet;
-            var rows = PackageTree.Build(all, sort, PackName, p => packagesAt.GetValueOrDefault(p),
-                p => packagesAt.TryGetValue(p, out var pkg) && _packageChoice.TryGetValue(PackageKey(viewOf.GetValueOrDefault(pkg), p), out var c) ? c : null,
-                filtering);
+            // Keys include the library, so same-named packages in two libraries stay apart.
+            var rows = PackageTree.Build(all, sort, PackName, k => packagesAt.GetValueOrDefault(k),
+                k => _packageChoice.TryGetValue(k, out var c) ? c : null,
+                filtering, a => PackageKey(viewOf.GetValueOrDefault(a), a.Path));
             total = rows.Count(r => r.Depth == 0);
             insideCount = all.Count(a => a.IsInContainer);
             foreach (var r in rows.Take(cap))
