@@ -1403,8 +1403,10 @@ public partial class MainViewModel : ObservableObject
             return;
         }
         int changed = 0; var problems = new List<string>();
+        bool rejected = false;
         foreach (var up in plan)
         {
+            if (rejected) { problems.Add($"{up.Owner}/{up.Repo}: skipped, GitHub rejected the token."); continue; }
             Status = $"Uploading catalogue to {up.Owner}/{up.Repo}...";
             try
             {
@@ -1412,11 +1414,18 @@ public partial class MainViewModel : ObservableObject
                     .PushAsync(up.Files, "Asset catalogue: " + up.Label, new Progress<string>(x => Status = x), ct, up.Folders);
                 if (res.Changed) changed++;
             }
+            catch (Exception e) when (IsUnauthorized(e))
+            {
+                // The same token goes to every repo, so the rest would fail too.
+                rejected = true;
+                problems.Add($"{up.Owner}/{up.Repo}: GitHub rejected the token (expired or revoked). Paste a new one in Settings.");
+            }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
             {
                 problems.Add($"{up.Owner}/{up.Repo}: {e.Message}");
             }
         }
+        if (rejected) _ = Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(TokenRejectedAsync);
         Status = problems.Count > 0
             ? $"Catalogue sync: {plan.Count - problems.Count} of {plan.Count} repo(s) done. Problem: {problems[0]}"
             : changed > 0 ? $"Catalogue synced to {plan.Count} GitHub repo(s), branch {Settings.GitHubBranch}. Your AI agent can read it now."
