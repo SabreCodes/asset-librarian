@@ -43,6 +43,27 @@ public partial class SetupViewModel : DialogBase
     [ObservableProperty] private bool _nextImport;
     [ObservableProperty] private bool _nextScan = true;
     [ObservableProperty] private bool _nextBrowse;
+
+    /// <summary>With "import": the library to import into. Suggests a library just added here that has never been
+    /// scanned (you made it for this import), otherwise the main one. Only that library gets scanned first.</summary>
+    [ObservableProperty] private SetupLibrary? _importInto;
+    public bool ShowImportInto => NextImport && Libraries.Count > 1;
+    private readonly List<string> _addedNow = new();
+    private bool _suggesting, _importIntoPicked;
+    partial void OnNextImportChanged(bool value) { OnPropertyChanged(nameof(ShowImportInto)); SuggestImportInto(); }
+    partial void OnImportIntoChanged(SetupLibrary? value) { if (!_suggesting && value != null) _importIntoPicked = true; }
+
+    private void SuggestImportInto()
+    {
+        OnPropertyChanged(nameof(ShowImportInto));
+        if (_importIntoPicked && ImportInto != null && Libraries.Contains(ImportInto)) return;
+        _importIntoPicked = false;
+        var main = Libraries.FirstOrDefault(l => l.IsMain) ?? Libraries.FirstOrDefault();
+        var root = main == null ? null : ImportTarget.Suggest(Libraries.Select(l => l.Root).ToList(), main.Root, _addedNow);
+        _suggesting = true;
+        ImportInto = root == null ? null : Libraries.FirstOrDefault(l => AppSettings.SamePath(l.Root, root));
+        _suggesting = false;
+    }
     public bool IsFirstRun { get; }
     public string Intro => IsFirstRun
         ? "Three quick things and you're in. You can change all of this later in Settings."
@@ -62,6 +83,7 @@ public partial class SetupViewModel : DialogBase
         foreach (var p in main.Settings.Projects.Where(p => p.UnityPath != null))
             AddProjectRow(new SetupProject { Name = p.Name, UnityPath = p.UnityPath!, HasRepo = p.CatalogueRepo != null, Repo = p.CatalogueRepo ?? "", InCatalogue = p.InCatalogue });
         _tokenSaved = main.Settings.GetToken() != null;
+        SuggestImportInto();
     }
 
     private void AddProjectRow(SetupProject row)
@@ -147,8 +169,10 @@ public partial class SetupViewModel : DialogBase
         if (Libraries.Any(l => AppSettings.SamePath(l.Root, folder))) { Message = "That library is already in the list."; return; }
         var row = new SetupLibrary { Name = LibraryEntry.DefaultName(folder), Root = Path.GetFullPath(folder), Info = Describe(folder), IsMain = Libraries.Count == 0 };
         Libraries.Add(row);
+        _addedNow.Add(row.Root);
         Message = "";
         OnPropertyChanged(nameof(CanFinish));
+        SuggestImportInto();
     }
 
     [RelayCommand]
@@ -176,6 +200,7 @@ public partial class SetupViewModel : DialogBase
     {
         if (pick == null) return;
         foreach (var l in Libraries) l.IsMain = l == pick;
+        SuggestImportInto();
     }
 
     /// <summary>Only takes the library off this list. The folder and its files stay exactly as they are.</summary>
@@ -186,6 +211,7 @@ public partial class SetupViewModel : DialogBase
         Libraries.Remove(l);
         if (l.IsMain && Libraries.Count > 0) Libraries[0].IsMain = true;
         OnPropertyChanged(nameof(CanFinish));
+        SuggestImportInto();
     }
 
     [RelayCommand]
@@ -236,7 +262,7 @@ public partial class SetupViewModel : DialogBase
             s.UnityProject = s.Projects.FirstOrDefault()?.UnityPath;
         s.SetupDone = true;
         s.Save();
-        _main.FinishSetup(NextImport ? "import" : NextScan ? "scan" : "browse");
+        _main.FinishSetup(NextImport ? "import" : NextScan ? "scan" : "browse", NextImport ? (ImportInto ?? mainLib).Root : null);
         if (NewToken.Trim().Length > 0) _ = _main.CheckTokenAsync();
         Close();
     }

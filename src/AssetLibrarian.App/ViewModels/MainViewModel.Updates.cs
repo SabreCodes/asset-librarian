@@ -20,10 +20,13 @@ public partial class MainViewModel
     [ObservableProperty] private string _updateText = "";
 
     private bool _updatesWithToken;
+    /// <summary>The saved token (encrypted form) when the update manager was made: a new token makes a new manager.</summary>
+    private string? _updatesTokenFor;
 
     private UpdateManager NewUpdateManager(bool useToken = true)
     {
         // Public repos need no token. A private one (e.g. your own fork) uses the GitHub token from Settings, if any.
+        _updatesTokenFor = Settings.GitHubTokenProtected;
         string? token = null;
         if (useToken) try { token = Settings.GetToken(); } catch (Exception) { }
         _updatesWithToken = !string.IsNullOrWhiteSpace(token);
@@ -36,7 +39,8 @@ public partial class MainViewModel
         if (RepoUrl == null) { if (manual) Status = "This copy was built on your PC, so it doesn't update itself."; return; }
         try
         {
-            _updates ??= NewUpdateManager();
+            // Rebuilt after the token changes, so a new token is used (also after falling back to no token below).
+            if (_updates == null || _updatesTokenFor != Settings.GitHubTokenProtected) _updates = NewUpdateManager();
             if (!_updates.IsInstalled)
             {
                 if (manual) Status = "Updates work in the installed app (AssetLibrarian-Setup.exe). This copy runs from the zip, so download new versions from GitHub Releases.";
