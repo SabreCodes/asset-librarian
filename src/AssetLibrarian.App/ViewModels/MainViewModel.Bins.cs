@@ -33,6 +33,22 @@ public partial class MainViewModel
     [ObservableProperty] private string _purgeText = "";
     private BinItem? _purge;
 
+    public IReadOnlyList<string> BinSortChoices { get; } = new[] { "Newest first", "Oldest first", "Name A to Z", "Size (largest first)" };
+    [ObservableProperty] private string _binSort = "Newest first";
+    partial void OnBinSortChanged(string value)
+    {
+        var sorted = SortBins(Bins).ToList();
+        Bins.Clear(); foreach (var b in sorted) Bins.Add(b);
+    }
+
+    private IEnumerable<BinItem> SortBins(IEnumerable<BinItem> bins) => BinSort switch
+    {
+        "Oldest first" => bins.OrderBy(b => b.Time),
+        "Name A to Z" => bins.OrderBy(b => b.Title, AssetLibrarian.Core.Preview.NaturalOrder.Instance).ThenByDescending(b => b.Time),
+        "Size (largest first)" => bins.OrderByDescending(b => b.Bytes),
+        _ => bins.OrderByDescending(b => b.Time),
+    };
+
     public void RefreshBins()
     {
         Bins.Clear();
@@ -48,7 +64,7 @@ public partial class MainViewModel
                 Add(new BinItem { Title = name, Files = files, Bytes = bytes, Library = lib, Folder = dir, Time = Directory.GetLastWriteTime(dir) });
             }
         }
-        var sorted = Bins.OrderByDescending(b => b.Time).ToList();
+        var sorted = SortBins(Bins).ToList();
         Bins.Clear(); foreach (var b in sorted) Bins.Add(b);
         BinsSummary = Bins.Count == 0 ? "_ToDelete is empty: nothing waiting to be deleted."
             : $"{Bins.Count} lot(s) in _ToDelete, {Bins.Sum(b => b.Files):N0} file(s), {CatalogueExporter.Bytes(Bins.Sum(b => b.Bytes))}. Put back returns them; Delete permanently removes them for good.";

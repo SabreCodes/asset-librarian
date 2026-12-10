@@ -53,7 +53,6 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _isIndeterminate;
     [ObservableProperty] private string _searchText = "";
     [ObservableProperty] private string _selectedKind = "All kinds";
-    [ObservableProperty] private bool _includePackageContents = true;
     [ObservableProperty] private bool _showTiles;
     [ObservableProperty] private string _packFilter = "";
     [ObservableProperty] private PackItem? _selectedPack;
@@ -392,7 +391,6 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnSearchTextChanged(string value) => ApplyFilter();
     partial void OnSelectedKindChanged(string value) => ApplyFilter();
-    partial void OnIncludePackageContentsChanged(bool value) => ApplyFilter();
     partial void OnShowTilesChanged(bool value) => ApplyFilter();
     partial void OnBaseAssetsOnlyChanged(bool value) => ApplyFilter();
     partial void OnSourceModeChanged(bool value)
@@ -422,12 +420,48 @@ public partial class MainViewModel : ObservableObject
             foreach (var v in _views.Where(v => v.Catalogue != null))
                 all.AddRange(SourceFiles.ParkedOnlyPacks(v.BlendSources, v.Catalogue!.Packs).Select(p => (v, p, Parked: true)));
         Packs.Add(new PackItem(null, $"All packs ({all.Count})"));
-        foreach (var (v, p, parked) in all.OrderBy(x => x.p.Domain).ThenBy(x => x.p.Vendor).ThenBy(x => x.p.Name))
+        foreach (var (v, p, parked) in all.OrderBy(x => x.p.Name, NaturalOrder.Instance).ThenBy(x => x.p.Vendor, NaturalOrder.Instance))
         {
             if (PackFilter.Length > 0 && !(p.Name + " " + p.Vendor + " " + p.Key).Contains(PackFilter, StringComparison.OrdinalIgnoreCase)) continue;
             Packs.Add(new PackItem(p, p.Name, v, parked));
         }
         SelectedPack = Packs.FirstOrDefault(p => p.Info?.Key == keep && p.View == keepView) ?? Packs.FirstOrDefault();
+    }
+
+    // ---------- Sort and packages that open ----------
+    public IReadOnlyList<string> SortChoices => ListSorting.FileChoices;
+    [ObservableProperty] private string _sortBy = ListSorting.FileChoices[0];
+    partial void OnSortByChanged(string value) => ApplyFilter();
+    /// <summary>Packages the user opened (true) or closed (false), by library and path. Kept while the app runs.</summary>
+    private readonly Dictionary<string, bool> _packageChoice = new(StringComparer.OrdinalIgnoreCase);
+    private static string PackageKey(LibraryView? v, string path) => (v?.Paths.Root ?? "") + "|" + path;
+
+    /// <summary>Opens or closes a package row in the list, in place (the selection and preview stay).</summary>
+    [RelayCommand]
+    public void ToggleOpen(AssetItem? pkg)
+    {
+        if (pkg is not { CanOpen: true }) return;
+        var at = Assets.IndexOf(pkg);
+        if (at < 0) return;
+        var open = !pkg.IsOpen;
+        _packageChoice[PackageKey(pkg.View, pkg.Record.Path)] = open;
+        pkg.IsOpen = open;
+        if (open)
+        {
+            var packs = pkg.View?.Catalogue?.PackIndex();
+            int i = at + 1;
+            foreach (var k in pkg.Kids!) Assets.Insert(i++, new AssetItem(k, packs?.GetValueOrDefault(k.PackKey), pkg.View) { Depth = 1 });
+        }
+        else
+            while (at + 1 < Assets.Count && Assets[at + 1].Depth > 0) Assets.RemoveAt(at + 1);
+    }
+
+    /// <summary>Tiles view: double-clicking a package shows it opened in the list view.</summary>
+    public void OpenInList(AssetItem pkg)
+    {
+        _packageChoice[PackageKey(pkg.View, pkg.Record.Path)] = true;
+        ShowTiles = false;
+        Ui?.SelectAssets(new HashSet<string> { pkg.Record.Id }, revealMissing: false);
     }
 
     private void ApplyFilter()
@@ -437,7 +471,9 @@ public partial class MainViewModel : ObservableObject
         var words = string.IsNullOrWhiteSpace(SearchText) ? Array.Empty<string>() : SearchText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         bool kindSet = SelectedKind != "All kinds" && Enum.TryParse<AssetKind>(SelectedKind, out _);
         var kind = kindSet ? Enum.Parse<AssetKind>(SelectedKind) : AssetKind.Other;
-        var all = new List<(AssetRecord A, LibraryView V)>();
+        var all = new List<AssetRecord>();
+        var viewOf = new Dictionary<AssetRecord, LibraryView>(ReferenceEqualityComparer.Instance);
+        var packagesAt = new Dictionary<string, AssetRecord>(StringComparer.OrdinalIgnoreCase);
         int hidden = 0, sources = 0;
         foreach (var v in _views.Where(v => v.Catalogue != null))
         {
@@ -448,26 +484,55 @@ public partial class MainViewModel : ObservableObject
             if (SourceMode) q = q.Where(v.IsSource).Concat(v.BlendSources);
             else q = q.Where(a => { if (!v.IsSource(a)) return true; sources++; return false; });
             if (SelectedPack?.Info is { } pi) q = q.Where(a => a.PackKey.Equals(pi.Key, StringComparison.OrdinalIgnoreCase));
-            if (!IncludePackageContents) q = q.Where(a => !a.IsInContainer);
-            if (kindSet) q = q.Where(a => a.Kind == kind);
+            var scoped = q.ToList();
+            foreach (var a in scoped.Where(a => !a.IsInContainer && a.Kind is AssetKind.UnityPackage or AssetKind.Archive)) { packagesAt.TryAdd(PackageKey(v, a.Path), a); viewOf[a] = v; }
+            // Tiles show packages as one tile each; the list opens them.
+            if (ShowTiles) scoped = scoped.Where(a => !a.IsInContainer).ToList();
+            IEnumerable<AssetRecord> m = scoped;
+            if (kindSet) m = m.Where(a => a.Kind == kind);
             // Name, path and tags: matching the pack name too would return every file in a pack. Tags match broad or specific ("vehicle", "car").
             if (words.Length > 0)
-                q = q.Where(a => words.All(w => a.Name.Contains(w, StringComparison.OrdinalIgnoreCase)
+                m = m.Where(a => words.All(w => a.Name.Contains(w, StringComparison.OrdinalIgnoreCase)
                                                 || (a.InnerPath ?? a.Path).Contains(w, StringComparison.OrdinalIgnoreCase)
                                                 || a.Tags.Any(t => Tags.Matches(t, w))));
-            foreach (var a in q)
+            foreach (var a in m)
             {
                 // Models only: just 3D models (and .blend files, plus the packages themselves). A model's textures and
                 // materials are in its Related list.
                 // Picking a kind in the dropdown wins, so "Texture" still lists textures with the button on.
                 if (BaseAssetsOnly && !kindSet && !IsModelLike(a)) { hidden++; continue; }
-                all.Add((a, v));
+                all.Add(a);
+                viewOf[a] = v;
             }
         }
-        int cap = ShowTiles ? MaxTiles : MaxListed;
+        var sort = ListSorting.Parse(SortBy);
         var packIndex = _views.ToDictionary(v => v, v => v.Catalogue?.PackIndex() ?? new());
-        foreach (var (a, v) in all.Take(cap)) Assets.Add(new AssetItem(a, packIndex[v].GetValueOrDefault(a.PackKey), v));
-        ResultCount = (all.Count > cap ? $"{all.Count:N0} matches, showing the first {cap:N0} (narrow the search)" : $"{all.Count:N0} items") +
+        PackInfo? PackOf(AssetRecord a) => viewOf.TryGetValue(a, out var v) ? packIndex[v].GetValueOrDefault(a.PackKey) : null;
+        string PackName(AssetRecord a) => PackOf(a)?.Name ?? a.PackKey;
+        int cap = ShowTiles ? MaxTiles : MaxListed;
+        int total, insideCount = 0;
+        if (ShowTiles)
+        {
+            total = all.Count;
+            foreach (var a in ListSorting.Sort(all, sort, PackName).Take(cap)) Assets.Add(new AssetItem(a, PackOf(a), viewOf[a]));
+        }
+        else
+        {
+            var filtering = words.Length > 0 || kindSet;
+            // Keys include the library, so same-named packages in two libraries stay apart.
+            var rows = PackageTree.Build(all, sort, PackName, k => packagesAt.GetValueOrDefault(k),
+                k => _packageChoice.TryGetValue(k, out var c) ? c : null,
+                filtering, a => PackageKey(viewOf.GetValueOrDefault(a), a.Path));
+            total = rows.Count(r => r.Depth == 0);
+            insideCount = all.Count(a => a.IsInContainer);
+            foreach (var r in rows.Take(cap))
+            {
+                var v = viewOf.GetValueOrDefault(r.Record);
+                Assets.Add(new AssetItem(r.Record, PackOf(r.Record), v) { Depth = r.Depth, Kids = r.Kids, IsOpen = r.Open });
+            }
+        }
+        ResultCount = (total > cap ? $"{total:N0} matches, showing the first {cap:N0} (narrow the search)" : $"{total:N0} items") +
+                      (insideCount > 0 ? $" · {insideCount:N0} inside packages (▸ opens one)" : "") +
                       (hidden > 0 ? $" · {hidden:N0} other files hidden by Models only (textures, materials, prefabs...)" : "") +
                       (!SourceMode && sources > 0 ? $" · {sources:N0} source files are on the Source page" : "");
         // The preview follows the list: a file that is no longer listed (another pack picked) isn't left showing.
@@ -814,10 +879,10 @@ public partial class MainViewModel : ObservableObject
         var packs = cat.PackIndex();
         SearchText = "";
         SelectedKind = "All kinds";
-        IncludePackageContents = true;
         SelectedPack = Packs.FirstOrDefault();
         Assets.Clear();
-        foreach (var a in cat.Assets.Where(a => set.Contains(a.Id) && !PackDetector.InQuarantine(a.Path))) Assets.Add(new AssetItem(a, packs.GetValueOrDefault(a.PackKey), view));
+        foreach (var a in ListSorting.Sort(cat.Assets.Where(a => set.Contains(a.Id) && !PackDetector.InQuarantine(a.Path)), ListSorting.Parse(SortBy)))
+            Assets.Add(new AssetItem(a, packs.GetValueOrDefault(a.PackKey), view));
         ResultCount = $"{Assets.Count} items (selection + what it needs)";
     }
 
@@ -1012,13 +1077,28 @@ public partial class MainViewModel : ObservableObject
         });
     }
 
+    private List<(string Text, DateTime Time, string Label, int Moves)> _undoRows = new();
+    public static IReadOnlyList<string> HistorySorts { get; } = new[] { "Newest first", "Oldest first", "Name A to Z", "Most moves first" };
+    public IReadOnlyList<string> HistorySortChoices => HistorySorts;
+    [ObservableProperty] private string _historySort = HistorySorts[0];
+
+    /// <summary>The History list in the chosen order (newest first unless changed).</summary>
+    public List<string> SortedHistory() => (HistorySort switch
+    {
+        "Oldest first" => _undoRows.OrderBy(r => r.Time),
+        "Name A to Z" => _undoRows.OrderBy(r => r.Label, NaturalOrder.Instance).ThenByDescending(r => r.Time),
+        "Most moves first" => _undoRows.OrderByDescending(r => r.Moves).ThenByDescending(r => r.Time),
+        _ => _undoRows.OrderByDescending(r => r.Time),
+    }).Select(r => r.Text).ToList();
+
     [RelayCommand]
     private async Task Undo()
     {
         if (Ui == null || !NeedOneLibrary()) return;
         var batches = new FileOps(Paths).UndoableBatches();
         if (batches.Count == 0) { Status = "Nothing to undo."; return; }
-        var pick = await Ui.PickUndo(batches.Take(20).Select(b => $"{b.Time:g}  {b.Label}  ({b.Moves} moves)  [{b.Batch}]").ToList());
+        _undoRows = batches.Take(50).Select(b => (Text: $"{b.Time:g}  {b.Label}  ({b.Moves} moves)  [{b.Batch}]", b.Time, b.Label, b.Moves)).ToList();
+        var pick = await Ui.PickUndo(SortedHistory());
         if (pick == null) return;
         var batch = batches.First(b => pick.EndsWith($"[{b.Batch}]")).Batch;
         await RunBusy("Undoing", async ct =>
@@ -1384,8 +1464,10 @@ public partial class MainViewModel : ObservableObject
             return;
         }
         int changed = 0; var problems = new List<string>();
+        bool rejected = false;
         foreach (var up in plan)
         {
+            if (rejected) { problems.Add($"{up.Owner}/{up.Repo}: skipped, GitHub rejected the token."); continue; }
             Status = $"Uploading catalogue to {up.Owner}/{up.Repo}...";
             try
             {
@@ -1393,11 +1475,18 @@ public partial class MainViewModel : ObservableObject
                     .PushAsync(up.Files, "Asset catalogue: " + up.Label, new Progress<string>(x => Status = x), ct, up.Folders);
                 if (res.Changed) changed++;
             }
+            catch (Exception e) when (IsUnauthorized(e))
+            {
+                // The same token goes to every repo, so the rest would fail too.
+                rejected = true;
+                problems.Add($"{up.Owner}/{up.Repo}: GitHub rejected the token (expired or revoked). Paste a new one in Settings.");
+            }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
             {
                 problems.Add($"{up.Owner}/{up.Repo}: {e.Message}");
             }
         }
+        if (rejected) _ = Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(TokenRejectedAsync);
         Status = problems.Count > 0
             ? $"Catalogue sync: {plan.Count - problems.Count} of {plan.Count} repo(s) done. Problem: {problems[0]}"
             : changed > 0 ? $"Catalogue synced to {plan.Count} GitHub repo(s), branch {Settings.GitHubBranch}. Your AI agent can read it now."

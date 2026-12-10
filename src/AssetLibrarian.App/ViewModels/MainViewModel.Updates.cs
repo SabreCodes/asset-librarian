@@ -19,12 +19,18 @@ public partial class MainViewModel
     [ObservableProperty] private bool _updateReady;
     [ObservableProperty] private string _updateText = "";
 
-    private UpdateManager NewUpdateManager()
+    private bool _updatesWithToken;
+    /// <summary>The saved token (encrypted form) when the update manager was made: a new token makes a new manager.</summary>
+    private string? _updatesTokenFor;
+
+    private UpdateManager NewUpdateManager(bool useToken = true)
     {
         // Public repos need no token. A private one (e.g. your own fork) uses the GitHub token from Settings, if any.
+        _updatesTokenFor = Settings.GitHubTokenProtected;
         string? token = null;
-        try { token = Settings.GetToken(); } catch (Exception) { }
-        return new UpdateManager(new GithubSource(RepoUrl!, string.IsNullOrWhiteSpace(token) ? null : token, false));
+        if (useToken) try { token = Settings.GetToken(); } catch (Exception) { }
+        _updatesWithToken = !string.IsNullOrWhiteSpace(token);
+        return new UpdateManager(new GithubSource(RepoUrl!, _updatesWithToken ? token : null, false));
     }
 
     /// <summary>Called once the window is up. Quiet: problems only show when you click Check for updates.</summary>
@@ -33,7 +39,8 @@ public partial class MainViewModel
         if (RepoUrl == null) { if (manual) Status = "This copy was built on your PC, so it doesn't update itself."; return; }
         try
         {
-            _updates ??= NewUpdateManager();
+            // Rebuilt after the token changes, so a new token is used (also after falling back to no token below).
+            if (_updates == null || _updatesTokenFor != Settings.GitHubTokenProtected) _updates = NewUpdateManager();
             if (!_updates.IsInstalled)
             {
                 if (manual) Status = "Updates work in the installed app (AssetLibrarian-Setup.exe). This copy runs from the zip, so download new versions from GitHub Releases.";
@@ -41,7 +48,14 @@ public partial class MainViewModel
             }
             if (_updates.UpdatePendingRestart is { } waiting) { Ready(waiting); return; }
             if (manual) Status = "Checking for updates...";
-            var info = await _updates.CheckForUpdatesAsync();
+            UpdateInfo? info;
+            try { info = await _updates.CheckForUpdatesAsync(); }
+            catch (Exception e) when (_updatesWithToken && IsRejected(e))
+            {
+                // An expired token makes GitHub refuse even a public repo's releases: try again without it.
+                _updates = NewUpdateManager(useToken: false);
+                info = await _updates.CheckForUpdatesAsync();
+            }
             if (info == null) { if (manual) Status = $"You're on the latest version ({Version})."; return; }
             await _updates.DownloadUpdatesAsync(info);
             Ready(info.TargetFullRelease);
@@ -59,8 +73,11 @@ public partial class MainViewModel
         UpdateReady = true;
     }
 
+    private static bool IsRejected(Exception e) =>
+        IsUnauthorized(e) || e.Message.Contains("401") || e.Message.Contains("Unauthorized");
+
     private static string Explain(Exception e) =>
-        e.Message.Contains("401") || e.Message.Contains("Unauthorized") ? "GitHub rejected the token in Settings (expired?). Make a new one with Contents: Read."
+        IsRejected(e) ? "GitHub rejected the token in Settings (expired?). Make a new one with Contents: Read."
         : e.Message.Contains("404") || e.Message.Contains("Not Found") ? "GitHub couldn't find the releases. If the app's repo is private, Settings needs a GitHub token that can read it."
         : e.Message;
 

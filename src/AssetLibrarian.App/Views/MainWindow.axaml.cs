@@ -42,7 +42,40 @@ public partial class MainWindow : AppWindow, IUiHost
         Nav.SelectedItem = Nav.MenuItems.OfType<NavigationViewItem>().First();
 
         HistoryList.SelectionChanged += (_, _) => UndoSelected.IsEnabled = _undoPick != null && HistoryList.SelectedItem != null;
-        UndoSelected.Click += (_, _) => { var t = _undoPick; _undoPick = null; UndoSelected.IsEnabled = false; t?.TrySetResult(HistoryList.SelectedItem as string); };
+        UndoSelected.Click += (_, _) => UndoPicked();
+        HistorySortBox.SelectionChanged += (_, _) =>
+        {
+            if (DataContext is not MainViewModel vm || HistoryList.ItemsSource == null) return;
+            var keep = HistoryList.SelectedItem;
+            HistoryList.ItemsSource = vm.SortedHistory();
+            HistoryList.SelectedItem = keep;
+        };
+
+        // Right-click menus (Library and Packs set up their own).
+        RightClick.Attach<BinItem>(BinsList, b => new List<MenuEntry?>
+        {
+            new("↩ Put back", () => b.PutBackCommand.Execute(null)),
+            new("🗂 Show in folder", () => Vm.RevealBin(b)),
+            null,
+            new("Delete permanently…", () => b.DeleteCommand.Execute(null)),
+        });
+        RightClick.Attach<string>(HistoryList, batch =>
+        {
+            HistoryList.SelectedItem = batch;
+            return new List<MenuEntry?> { new("↩ Undo this batch", UndoPicked, _undoPick != null) };
+        });
+        RightClick.Attach<LinkItem>(LinksList, l => new List<MenuEntry?>
+        {
+            new("📚 Show in Library", () => Vm.ShowLinkInLibrary(l)),
+            null,
+            new("➖ Remove from project…", () => Vm.AskRemoveLink(l)),
+        });
+    }
+
+    private void UndoPicked()
+    {
+        if (HistoryList.SelectedItem is not string pick || _undoPick == null) return;
+        var t = _undoPick; _undoPick = null; UndoSelected.IsEnabled = false; t.TrySetResult(pick);
     }
 
     private MainViewModel Vm => (MainViewModel)DataContext!;

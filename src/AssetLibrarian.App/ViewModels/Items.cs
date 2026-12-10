@@ -57,6 +57,17 @@ public partial class AssetItem : ObservableObject
 
     [ObservableProperty] private Bitmap? _thumbnail;
     public bool ThumbnailRequested { get; set; }
+
+    // ---------- Packages that open in the list ----------
+    /// <summary>0 for a file or package, 1 for a file shown inside an opened package.</summary>
+    public int Depth { get; init; }
+    public Avalonia.Thickness Indent => new(Depth * 26, 0, 0, 0);
+    /// <summary>For a package: the files inside it that passed the filters (shown when it's open).</summary>
+    public IReadOnlyList<AssetRecord>? Kids { get; init; }
+    public bool CanOpen => Kids is { Count: > 0 };
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Chevron))] private bool _isOpen;
+    public string Chevron => IsOpen ? "▾" : "▸";
+    public string InsideText => CanOpen ? $"{Kids!.Count:N0} inside" : "";
 }
 
 public partial class PackItem : ObservableObject
