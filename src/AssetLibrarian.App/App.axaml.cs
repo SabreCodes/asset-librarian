@@ -17,6 +17,8 @@ public partial class App : Application
             var vm = new MainViewModel();
             desktop.MainWindow = new MainWindow { DataContext = vm };
             desktop.MainWindow.Opened += async (_, _) => await vm.CheckForUpdatesAsync();
+            // The saved GitHub token's expiry (quiet when offline or when there's no token).
+            desktop.MainWindow.Opened += async (_, _) => await vm.CheckTokenAsync();
             vm.Initialise();
             if (!vm.Settings.SetupDone) _ = vm.RunSetup();
         }
