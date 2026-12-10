@@ -19,6 +19,8 @@ public sealed class PreviewMesh
     /// <summary>The mesh's own name and its node's name in the file (for lists that name textures per mesh).</summary>
     public string? MeshName, NodeName;
     public Pixels? Texture;
+    /// <summary>File name of the texture put on this mesh for the preview (what <see cref="Texture"/> was loaded from).</summary>
+    public string? TextureFile;
     /// <summary>Added to every UV: shows another square of a texture sheet (atlas colour variants).</summary>
     public Vector2 UvOffset;
 }

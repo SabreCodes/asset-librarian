@@ -253,10 +253,9 @@ public partial class PackageContentsViewModel : ObservableObject
         if (!model.TryGetValue(item.Id, out var file)) throw new FileNotFoundException($"The model's data isn't in the {Noun}.");
         var m = ModelPreview.Load(file);
         var textures = _items.Where(i => i.Kind == AssetKind.Texture && Classifier.IsPreviewableImage(System.IO.Path.GetExtension(i.Path))).ToList();
-        var options = textures.Where(t => TextureGuess.LooksLikeColour(t.Name) && !AssetLibrarian.Core.Import.PackIcon.IsPicture(t.Name))
-            .OrderBy(t => t.Folder == item.Folder ? 0 : 1).ThenBy(t => t.Path, StringComparer.OrdinalIgnoreCase).Take(40)
-            .Select(t => new TextureOption(t.Path, () => Extract(new[] { t }, CancellationToken.None).TryGetValue(t.Id, out var tf) ? BitmapHelper.LoadPixels(tf) : null))
-            .ToList();
+        var colour = textures.Where(t => TextureGuess.LooksLikeColour(t.Name) && !AssetLibrarian.Core.Import.PackIcon.IsPicture(t.Name)).ToList();
+        TextureOption Option(PackageItem t) =>
+            new(t.Path, () => Extract(new[] { t }, CancellationToken.None).TryGetValue(t.Id, out var tf) ? BitmapHelper.LoadPixels(tf) : null);
         var guess = TextureGuess.Pick(item.Path, textures.Select(t => t.Path));
         var want = new Dictionary<string, PackageItem>(StringComparer.OrdinalIgnoreCase);
         var perMesh = new List<PackageItem?>();
@@ -269,15 +268,26 @@ public partial class PackageContentsViewModel : ObservableObject
             perMesh.Add(pick);
             if (pick != null) want[pick.Id] = pick;
         }
-        if (want.Count == 0) return (m, options);
-        var files = Extract(want.Values, ct);
-        var cache = new Dictionary<string, Pixels?>(StringComparer.OrdinalIgnoreCase);
-        for (int i = 0; i < m.Meshes.Count; i++)
+        if (want.Count > 0)
         {
-            if (perMesh[i] is not { } t || !files.TryGetValue(t.Id, out var f)) continue;
-            if (!cache.TryGetValue(t.Id, out var px)) { try { px = BitmapHelper.LoadPixels(f); } catch (Exception) { px = null; } cache[t.Id] = px; }
-            m.Meshes[i].Texture = px;
+            var files = Extract(want.Values, ct);
+            var cache = new Dictionary<string, Pixels?>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < m.Meshes.Count; i++)
+            {
+                if (perMesh[i] is not { } t || !files.TryGetValue(t.Id, out var f)) continue;
+                if (!cache.TryGetValue(t.Id, out var px)) { try { px = BitmapHelper.LoadPixels(f); } catch (Exception) { px = null; } cache[t.Id] = px; }
+                m.Meshes[i].Texture = px;
+                if (px != null) m.Meshes[i].TextureFile = t.Name;
+            }
         }
-        return (m, options);
+        // A model shown in its own material colours gets no texture picker: a colour palette on it only looks wrong.
+        if (TextureVariants.PlainColourOnly(m)) return (m, new());
+        // Only real variations of the texture it uses (Texture_01_A, _01_B...); with none found, the package's colour
+        // textures to try, the model's own folder first (up to 40).
+        var used = m.Meshes.Select(x => x.TextureFile).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var picks = used.Count > 0
+            ? TextureVariants.Of(used, colour, t => t.Name)
+            : colour.OrderBy(t => t.Folder == item.Folder ? 0 : 1).ThenBy(t => t.Path, StringComparer.OrdinalIgnoreCase).Take(40).ToList();
+        return (m, picks.Select(Option).ToList());
     }
 }
