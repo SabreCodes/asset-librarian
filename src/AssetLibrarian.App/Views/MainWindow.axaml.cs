@@ -34,6 +34,7 @@ public partial class MainWindow : AppWindow, IUiHost
         }
 
         DataContextChanged += (_, _) => { if (DataContext is MainViewModel vm) vm.Ui = this; };
+        RightClick.Failed += msg => { if (DataContext is MainViewModel vm) vm.Status = msg; };
         Nav.SelectionChanged += (_, e) =>
         {
             var tag = e.IsSettingsSelected ? "settings" : (e.SelectedItem as NavigationViewItem)?.Tag as string ?? "library";

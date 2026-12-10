@@ -911,20 +911,46 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void OpenExternally()
+    private async Task OpenExternally()
     {
         if (Current?.View is not { } v) return;
-        var f = ContainerAccess.LocalFile(Current.Record, v.Paths);
-        if (f != null) Process.Start(new ProcessStartInfo(f) { UseShellExecute = true });
+        var record = Current.Record;
+        string? f;
+        try { f = await Task.Run(() => ContainerAccess.LocalFile(record, v.Paths)); }
+        catch (Exception ex) { Status = $"Can't open {record.Name}: {ex.Message}"; return; }
+        if (f == null) { Status = $"Can't find {record.Name} on disk."; return; }
+        Status = OpenWithWindows(f);
+    }
+
+    /// <summary>
+    /// Opens a file in its Windows app. A file type with no app (often .fbx) shows the "How do you want to open this file?"
+    /// box instead of failing. Never throws: returns a status line.
+    /// </summary>
+    public static string OpenWithWindows(string file)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
+            return "Opened " + Path.GetFileName(file);
+        }
+        catch (System.ComponentModel.Win32Exception) when (OperatingSystem.IsWindows())
+        {
+            // No app is set for this file type: ask Windows to show its "Open with" box.
+            try
+            {
+                Process.Start(new ProcessStartInfo("rundll32.exe") { ArgumentList = { "shell32.dll,OpenAs_RunDLL", file }, UseShellExecute = false });
+                return $"No app is set for {Path.GetExtension(file)} files, so Windows is asking which app to use.";
+            }
+            catch (Exception ex) { return $"Can't open {Path.GetFileName(file)}: {ex.Message}"; }
+        }
+        catch (Exception ex) { return $"Can't open {Path.GetFileName(file)}: {ex.Message}"; }
     }
 
     [RelayCommand]
     private void ShowInExplorer()
     {
         if (Current?.View is not { } v) return;
-        var f = v.Paths.Full(Current.Record.Path);
-        if (OperatingSystem.IsWindows()) Process.Start("explorer.exe", $"/select,\"{f}\"");
-        else Process.Start(new ProcessStartInfo(Path.GetDirectoryName(f)!) { UseShellExecute = true });
+        Reveal(v.Paths.Full(Current.Record.Path));
     }
 
     [RelayCommand]
