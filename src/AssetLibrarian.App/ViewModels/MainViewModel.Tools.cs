@@ -5,7 +5,7 @@ using AssetLibrarian.Core.Organising;
 
 namespace AssetLibrarian.App.ViewModels;
 
-/// <summary>Tools page extras: fixing the Author/ and Vendor/ tags of packs imported before they existed.</summary>
+/// <summary>Tools page extras: fixing the Author/ and Vendor/ tags of packs imported before they existed, and tidying duplicate licences.</summary>
 public partial class MainViewModel
 {
     private List<CreditTagChange>? _creditChanges;
@@ -39,5 +39,51 @@ public partial class MainViewModel
         CreditFixReady = false; _creditChanges = null;
         CreditFixText = $"Done: {list.Count} pack(s) and {files} file(s) now have Author/ and Vendor/ tags.";
         Status = CreditFixText;
+    }
+
+    // ---------- Duplicate licences in _Licenses ----------
+
+    private List<LicenceDuplicate>? _licencePlan;
+    [ObservableProperty] private string _licenceFixText = "";
+    [ObservableProperty] private bool _licenceFixReady;
+
+    /// <summary>Shows which licence files are kept more than once, without changing anything.</summary>
+    [RelayCommand]
+    private async Task PreviewLicenceFix()
+    {
+        if (!NeedOneLibrary()) return;
+        var cat = Catalogue!; var paths = Paths!;
+        await RunBusy("Checking licences", async ct =>
+        {
+            _licencePlan = await Task.Run(() => LicenceDedupe.Plan(cat, paths), ct);
+            int extras = _licencePlan.Sum(d => d.Extras.Count);
+            LicenceFixReady = extras > 0;
+            LicenceFixText = extras == 0
+                ? "Every licence in _Licenses is there once. Nothing to tidy."
+                : $"{_licencePlan.Count} licence(s) are kept more than once: {extras} extra cop{(extras == 1 ? "y" : "ies")}.\n" +
+                  "Each pack will point at the copy listed first; the extra copies move to _ToDelete/Duplicate licences (Undo or Put back returns them):\n" +
+                  string.Join("\n", _licencePlan.Take(40).Select(d =>
+                      $"• Keep {Path.GetFileName(d.Keep)}{(d.Packs > 0 ? $" (used by {d.Packs} imported pack(s))" : "")}, move {d.Extras.Count} cop{(d.Extras.Count == 1 ? "y" : "ies")}: " +
+                      string.Join(", ", d.Extras.Take(3).Select(Path.GetFileName)) + (d.Extras.Count > 3 ? $" and {d.Extras.Count - 3} more" : "")))
+                  + (_licencePlan.Count > 40 ? $"\n...and {_licencePlan.Count - 40} more." : "");
+        });
+    }
+
+    [RelayCommand]
+    private async Task ApplyLicenceFix()
+    {
+        if (_licencePlan is not { Count: > 0 } plan || Catalogue == null || Paths == null) return;
+        var cat = Catalogue; var paths = Paths;
+        await RunBusy("Tidying licences", async ct =>
+        {
+            var r = await Task.Run(() => LicenceDedupe.Apply(plan, cat, paths, DateTime.Now), ct);
+            CatalogueStore.Save(paths, cat);
+            AfterCatalogueChanged();
+            RefreshBins();
+            LicenceFixReady = false; _licencePlan = null;
+            LicenceFixText = $"Done: moved {r.Moved} extra licence cop{(r.Moved == 1 ? "y" : "ies")} to _ToDelete/Duplicate licences and pointed their packs at the one kept copy. Undo puts it all back."
+                             + (r.Problems.Count > 0 ? $"\n{r.Problems.Count} problem(s):\n" + string.Join("\n", r.Problems.Take(20).Select(p => "• " + p)) : "");
+            Status = LicenceFixText.Split('\n')[0];
+        });
     }
 }

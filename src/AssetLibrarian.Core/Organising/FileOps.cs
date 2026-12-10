@@ -9,10 +9,16 @@ public sealed class JournalEntry
     public string Batch { get; set; } = "";
     public string Label { get; set; } = "";
     public DateTime Time { get; set; }
-    /// <summary>"move", "extract", "delete" (permanent, only after typed confirmation) or "undo".</summary>
+    /// <summary>"move", "extract", "relink" (packs re-pointed from one licence file to another), "delete" (permanent, only after typed confirmation) or "undo".</summary>
     public string Op { get; set; } = "move";
     public string? From { get; set; }
     public string? To { get; set; }
+    /// <summary>For "relink": the licence link that moved (its files, label and vendor), so Undo can put it back.</summary>
+    public List<string>? Members { get; set; }
+    public string? LinkLabel { get; set; }
+    public string? LinkVendor { get; set; }
+    /// <summary>For "relink": the import records whose licence file was re-pointed.</summary>
+    public List<string>? ImportIds { get; set; }
 }
 
 public sealed class MoveFailure
@@ -115,6 +121,14 @@ public sealed class FileOps
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(src)!);
             File.Move(dst, src, overwrite: false);
             if (!m.To!.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) catalogue?.RenamePath(m.To!, m.From!);
+        }
+        // Licence clean-up: packs that were pointed at the kept copy point at their own copy again, once it's back.
+        if (catalogue != null)
+        {
+            var relinks = ReadJournal().Where(e => e.Batch == batch && e.Op == "relink").Reverse().ToList();
+            foreach (var r in relinks.Where(r => r.From != null && File.Exists(_paths.Full(r.From))))
+                LicenceDedupe.Revert(catalogue, r);
+            if (relinks.Count > 0) Scanner.ApplyLicenceLinks(catalogue);
         }
         // Only mark the batch as undone when everything went back, so a partly failed undo can be retried
         // after the conflict is cleared (moves that already went back are simply reported again).

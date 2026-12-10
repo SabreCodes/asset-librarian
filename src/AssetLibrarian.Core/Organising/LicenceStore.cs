@@ -78,7 +78,10 @@ public static partial class LicenceStore
         if (t?.Resource == null && t != null) sb.AppendLine(t.Summary);
         if (!string.IsNullOrWhiteSpace(notes)) { sb.AppendLine(); sb.AppendLine("Notes: " + notes.Trim()); }
         sb.AppendLine();
-        sb.AppendLine($"This file was made by Asset Librarian on {when:yyyy-MM-dd} because \"{packName}\" came without a licence file.");
+        // No pack name or date here: the same licence must give the same text, so _Licenses keeps one copy and links
+        // every pack to it (the catalogue records which packs it covers). Older versions named the pack on this line,
+        // which made a new copy per pack; SameLicence ignores that line so those copies still match.
+        sb.AppendLine("This file was made by Asset Librarian because a pack came without a licence file.");
         sb.AppendLine("You confirmed that the assets are under the licence above. Keep the seller's own licence or receipt as proof.");
         if (t?.Resource is { } r2 && OfficialText(r2) is { } text)
         {
@@ -89,22 +92,14 @@ public static partial class LicenceStore
     }
 
     /// <summary>
-    /// Saves licence bytes into _Licenses and returns the library path. Identical content already there is reused.
+    /// Saves licence bytes into _Licenses and returns the library path. The same licence already there is reused
+    /// (see <see cref="ContentKey"/>), so each licence is kept once however many packs it covers.
     /// </summary>
     public static string Store(LibraryPaths paths, byte[] content, string fileName)
     {
         var dir = System.IO.Path.Combine(paths.Root, PackDetector.LicensesFolder);
         Directory.CreateDirectory(dir);
-        var hash = Convert.ToHexString(SHA256.HashData(content));
-        foreach (var f in Directory.EnumerateFiles(dir))
-        {
-            try
-            {
-                if (new FileInfo(f).Length == content.Length && Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f))) == hash)
-                    return $"{PackDetector.LicensesFolder}/{System.IO.Path.GetFileName(f)}";
-            }
-            catch (IOException) { }
-        }
+        if (FindSame(paths, content, fileName) is { } existing) return existing;
         var safe = OrganisePlanner.Safe(fileName);
         var stem = System.IO.Path.GetFileNameWithoutExtension(safe);
         var ext = System.IO.Path.GetExtension(safe);
@@ -116,6 +111,69 @@ public static partial class LicenceStore
             fs.Write(content);
         return $"{PackDetector.LicensesFolder}/{name}";
     }
+
+    /// <summary>The library path of a licence in _Licenses that is the same as <paramref name="content"/>, or null.</summary>
+    public static string? FindSame(LibraryPaths paths, byte[] content, string fileName)
+    {
+        var dir = System.IO.Path.Combine(paths.Root, PackDetector.LicensesFolder);
+        if (!Directory.Exists(dir)) return null;
+        var key = ContentKey(content, fileName);
+        // Plain names first ("Synty EULA licence.txt" before "Synty EULA licence (2).txt"), so the original is the one reused.
+        foreach (var f in Directory.EnumerateFiles(dir).OrderBy(f => KeepOrder(System.IO.Path.GetFileName(f))))
+        {
+            try
+            {
+                if (new FileInfo(f).Length > MaxCompareBytes) continue;
+                if (ContentKey(File.ReadAllBytes(f), f) == key) return $"{PackDetector.LicensesFolder}/{System.IO.Path.GetFileName(f)}";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return null;
+    }
+
+    private const long MaxCompareBytes = 50L * 1024 * 1024;
+
+    /// <summary>Sort key that puts the plain name before numbered copies, then shorter names, then alphabetical.</summary>
+    internal static (int, int, string) KeepOrder(string fileName)
+    {
+        var stem = System.IO.Path.GetFileNameWithoutExtension(fileName);
+        return (CopyNumber().IsMatch(stem) ? 1 : 0, fileName.Length, fileName.ToLowerInvariant());
+    }
+
+    [GeneratedRegex(@" \(\d+\)$")]
+    private static partial Regex CopyNumber();
+
+    /// <summary>
+    /// What makes two licence files "the same licence": identical bytes, or, for plain-text files, identical text once
+    /// line endings, a byte-order mark and spaces at line ends are ignored. In files Asset Librarian wrote itself, the
+    /// "This file was made by Asset Librarian..." line is ignored too (older versions put the pack name and date there).
+    /// Wording is never ignored: two licences that say different things are always kept apart.
+    /// </summary>
+    public static string ContentKey(byte[] content, string fileName)
+    {
+        var ext = System.IO.Path.GetExtension(fileName).ToLowerInvariant();
+        if (ext is ".txt" or ".md" or "")
+        {
+            string? text = null;
+            try { text = Strict.GetString(content); } catch (DecoderFallbackException) { }
+            if (text != null)
+            {
+                if (text.Length > 0 && text[0] == '\uFEFF') text = text[1..];
+                var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').Select(l => l.TrimEnd());
+                if (text.StartsWith("Asset Librarian licence:", StringComparison.Ordinal))
+                    lines = lines.Where(l => !MadeByLine().IsMatch(l));
+                var norm = string.Join("\n", lines).TrimEnd();
+                return "t:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(norm)));
+            }
+        }
+        return "b:" + Convert.ToHexString(SHA256.HashData(content));
+    }
+
+    // Throws on bytes that aren't valid UTF-8, so two different non-UTF-8 texts can't look the same.
+    private static readonly UTF8Encoding Strict = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    [GeneratedRegex(@"^This file was made by Asset Librarian( on \d{4}-\d{2}-\d{2})?( because .* came without a licence file)?\.$")]
+    private static partial Regex MadeByLine();
 
     /// <summary>Records that <paramref name="licenceFile"/> covers <paramref name="members"/> (merging with an existing link).</summary>
     public static LicenceLink Link(Catalogue cat, string licenceFile, string label, string? vendor, IEnumerable<string> members)
