@@ -21,11 +21,11 @@
         <!-- Sits under the Settings button at the bottom of the side bar (the side bar is 230 wide, minus this bar's padding). -->
         <StackPanel DockPanel.Dock="Left" Width="214" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
           <TextBlock Text="{Binding AppVersion}" VerticalAlignment="Center" Classes="dim" FontSize="12"
-                     ToolTip.Tip="The version of Asset Librarian you're running (matches the release name on GitHub)" />
+                     ToolTip.Placement="Top" ToolTip.VerticalOffset="-6" ToolTip.Tip="The version of Asset Librarian you're running (matches the release name on GitHub)" />
           <Button Command="{Binding CheckForUpdatesCommand}" IsVisible="{Binding !UpdateReady}" Padding="6,0" FontSize="11" Background="Transparent"
-                  ToolTip.Tip="Check GitHub for a newer version"><TextBlock Text="Check for updates" Classes="dim" FontSize="11" /></Button>
+                  ToolTip.Placement="Top" ToolTip.VerticalOffset="-6" ToolTip.Tip="Check GitHub for a newer version"><TextBlock Text="Check for updates" Classes="dim" FontSize="11" /></Button>
           <Button Command="{Binding RestartToUpdateCommand}" IsVisible="{Binding UpdateReady}" Classes="accent" Padding="8,1" FontSize="11"
-                  ToolTip.Tip="{Binding UpdateText, StringFormat='{}{0}. Click to restart into it now, or it installs next time you open the app.'}">
+                  ToolTip.Placement="Top" ToolTip.VerticalOffset="-6" ToolTip.Tip="{Binding UpdateText, StringFormat='{}{0}. Click to restart into it now, or it installs next time you open the app.'}">
             <TextBlock Text="⬆ Restart to update" FontSize="11" />
           </Button>
         </StackPanel>
