@@ -118,7 +118,8 @@ public partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Called by the setup page after it saved the settings.</summary>
-    public void FinishSetup(string next)
+    /// <param name="importInto">For "import": the library to import into. It opens without becoming the main library.</param>
+    public void FinishSetup(string next, string? importInto = null)
     {
         if (IsBusy) { Status = "Setup saved. It takes effect when the current job finishes; restart the app if the library doesn't switch."; return; }
         _views.Clear(); Paths = null; Catalogue = null;
@@ -128,9 +129,13 @@ public partial class MainViewModel : ObservableObject
         switch (next)
         {
             case "import":
+                if (importInto != null && Directory.Exists(importInto) && (Paths == null || !AppSettings.SamePath(importInto, Paths.Root)))
+                    OpenLibrary(importInto, makeMain: false);
                 Ui?.Navigate("import");
                 Status = "Setup saved. Click Import… to pick the archives or downloads to bring in.";
-                if (Paths != null && Catalogue == null) _ = ReadyForImport();
+                // Straight on to the import: the scan pop-up first if this library was never scanned, then the file picker.
+                // Posted so the setup page closes first.
+                if (Paths != null) Dispatcher.UIThread.Post(() => _ = ImportFilesCommand.ExecuteAsync(null));
                 break;
             case "scan": Ui?.Navigate("library"); if (Catalogue == null) ScanCommand.Execute(null); break;
             default: Ui?.Navigate("library"); break;
@@ -169,10 +174,11 @@ public partial class MainViewModel : ObservableObject
         return v;
     }
 
-    public void OpenLibrary(string root)
+    /// <param name="makeMain">False opens it for now only: the main library (the one the app opens with) stays as it was.</param>
+    public void OpenLibrary(string root, bool makeMain = true)
     {
         var entry = Settings.AddLibrary(root);
-        Settings.LibraryRoot = entry.Root;
+        if (makeMain || Settings.LibraryRoot == null) Settings.LibraryRoot = entry.Root;
         Settings.ViewAllLibraries = false;
         Settings.Save();
         _views.Clear();
@@ -227,21 +233,28 @@ public partial class MainViewModel : ObservableObject
 
     /// <summary>
     /// Importing needs the library scanned first (it checks for packs already there and where things go). When it isn't,
-    /// a pop-up offers to scan now and the import carries on afterwards. True when the library is ready.
+    /// a pop-up offers to scan it now (only this library, or every library) and the import carries on afterwards.
+    /// True when the library is ready.
     /// </summary>
     public async Task<bool> ReadyForImport()
     {
         if (Paths != null && Catalogue != null) return true;
         if (Paths == null || Ui == null || IsBusy) return NeedOneLibrary();
         var name = Settings.Libraries.FirstOrDefault(l => AppSettings.SamePath(l.Root, Paths.Root))?.Name ?? Path.GetFileName(Paths.Root.TrimEnd('\\', '/'));
-        bool scan = await Ui.Ask("Scan your library first",
-            $"Before you can import, the app needs to scan {name} once, so it knows what's already there and where new packs go. " +
-            "Scanning only reads your files; nothing is moved or changed. The first scan can take a few minutes on a big library.",
-            "Scan now", "Not now");
-        if (!scan) { Status = "Import needs a scanned library. Click Scan on the Library page (or Import… again) when you're ready."; return false; }
-        await Scan();
+        int others = Settings.Libraries.Count(l => !AppSettings.SamePath(l.Root, Paths.Root) && Directory.Exists(l.Root));
+        var message = $"Before you can import, the app needs to scan {name} once, so it knows what's already there and where new packs go. " +
+                      "Scanning only reads your files; nothing is moved or changed. The first scan can take a few minutes on a big library.";
+        if (others > 0)
+            message += $"\n\n'Scan this library' scans {name} only, so you can start importing sooner. " +
+                       $"'Scan all libraries' also rescans your other {(others == 1 ? "library" : $"{others} libraries")}" +
+                       (Settings.AutoSyncAfterScan && Settings.GetToken() != null ? " and then uploads the AI catalogue." : ".");
+        var choice = await Ui.Choose("Scan your library first", message,
+            others > 0 ? "Scan this library" : "Scan now", others > 0 ? "Scan all libraries" : null, "Not now");
+        if (choice == 0) { Status = "Import needs a scanned library. Click Scan on the Library page (or Import… again) when you're ready."; return false; }
+        if (choice == 2) await ScanEveryLibrary();
+        else await ScanCore(syncAfter: false); // the catalogue upload runs after the import's own scan instead
         if (Catalogue == null) return false;
-        Status = "Library scanned. " + Status;
+        Status = $"{name} scanned. " + Status;
         return true;
     }
 
@@ -275,7 +288,10 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task Scan()
+    private Task Scan() => ScanCore(syncAfter: true);
+
+    /// <param name="syncAfter">Upload the AI catalogue afterwards (when that's switched on in Settings).</param>
+    private async Task ScanCore(bool syncAfter)
     {
         if (Paths == null && _views.Count > 1)
         {
@@ -304,6 +320,33 @@ public partial class MainViewModel : ObservableObject
             Catalogue = cat;
             AfterCatalogueChanged();
             Status = $"Scan done: {cat.Assets.Count(a => !a.IsInContainer):N0} files, {cat.Assets.Count(a => a.IsInContainer):N0} items inside packages, {cat.Packs.Count} packs.";
+            if (syncAfter && Settings.AutoSyncAfterScan && Settings.GetToken() != null) await SyncCore(ct, quiet: true);
+        });
+    }
+
+    /// <summary>
+    /// Scans every library in the list one by one (the open one included), then uploads the AI catalogue once.
+    /// Used by "Scan all libraries" in the scan-before-import pop-up, while one library is open.
+    /// </summary>
+    private async Task ScanEveryLibrary()
+    {
+        if (Paths == null) { await ScanCore(syncAfter: true); return; }
+        var current = Paths;
+        await RunBusy("Scanning all libraries", async ct =>
+        {
+            var list = Settings.Libraries.Where(l => Directory.Exists(l.Root)).ToList();
+            int i = 0;
+            foreach (var e in list)
+            {
+                i++;
+                bool open = AppSettings.SamePath(e.Root, current.Root);
+                var paths = open ? current : new LibraryPaths(e.Root);
+                var previous = open ? Catalogue : await Task.Run(() => LoadView(e).Catalogue, ct);
+                var cat = await Task.Run(() => new Scanner(e.Root).Scan(previous, MakeProgress($"{e.Name} ({i} of {list.Count}): "), ct), ct);
+                await Task.Run(() => CatalogueStore.Save(paths, cat), ct);
+                if (open) { Catalogue = cat; AfterCatalogueChanged(); }
+            }
+            Status = $"Scanned {list.Count} libraries.";
             if (Settings.AutoSyncAfterScan && Settings.GetToken() != null) await SyncCore(ct, quiet: true);
         });
     }
@@ -332,7 +375,7 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    private IProgress<ScanProgress> MakeProgress()
+    private IProgress<ScanProgress> MakeProgress(string prefix = "")
     {
         var last = DateTime.MinValue;
         return new Progress<ScanProgress>(p =>
@@ -341,7 +384,7 @@ public partial class MainViewModel : ObservableObject
             last = DateTime.Now;
             IsIndeterminate = p.Total == 0;
             Progress = p.Total == 0 ? 0 : 100.0 * p.Done / p.Total;
-            Status = p.Total == 0 ? $"{p.Stage}..." : $"{p.Stage} {p.Done:N0}/{p.Total:N0}: {p.Current}";
+            Status = prefix + (p.Total == 0 ? $"{p.Stage}..." : $"{p.Stage} {p.Done:N0}/{p.Total:N0}: {p.Current}");
         });
     }
 
