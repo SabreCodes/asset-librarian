@@ -9,6 +9,9 @@ namespace AssetLibrarian.Core.Sync;
 
 public sealed record SyncResult(bool Changed, int Uploaded, int Total, string? CommitUrl);
 
+/// <summary>The token's account (null when it didn't work), the problem in plain English, and its expiry state.</summary>
+public sealed record TokenStatus(string? Login, string? Problem, TokenHealth Health, DateTimeOffset? Expires);
+
 /// <summary>
 /// Pushes the catalogue files to one branch of a GitHub repo with the REST "Git data" API, so no git install is
 /// needed. Only changed files are uploaded. The branch only ever holds the catalogue (CSV/Markdown), no assets.
@@ -36,12 +39,26 @@ public sealed class GitHubSync
     /// <summary>The GitHub account the token belongs to, or null with the problem when GitHub rejects it.</summary>
     public async Task<(string? Login, string? Problem)> WhoAmIAsync(CancellationToken ct = default)
     {
+        var t = await CheckTokenAsync(ct);
+        return (t.Login, t.Problem);
+    }
+
+    /// <summary>
+    /// Asks GitHub who the token belongs to and reads its expiry date from the reply (see <see cref="TokenExpiry"/>).
+    /// Throws only when GitHub can't be reached.
+    /// </summary>
+    public async Task<TokenStatus> CheckTokenAsync(CancellationToken ct = default)
+    {
         var resp = await _http.GetAsync("user", ct);
         if (resp.IsSuccessStatusCode)
-            return ((await resp.Content.ReadFromJsonAsync<JsonObject>(ct))?["login"]?.GetValue<string>(), null);
-        return (null, resp.StatusCode == System.Net.HttpStatusCode.Unauthorized
-            ? "GitHub rejected the token (expired or mistyped)."
-            : $"GitHub said {(int)resp.StatusCode} {resp.ReasonPhrase}.");
+        {
+            var login = (await resp.Content.ReadFromJsonAsync<JsonObject>(ct))?["login"]?.GetValue<string>();
+            var expires = TokenExpiry.FromResponse(resp);
+            return new TokenStatus(login, null, expires != null ? TokenHealth.Expires : TokenHealth.NoExpiry, expires);
+        }
+        if (resp.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            return new TokenStatus(null, "GitHub rejected the token (expired, revoked or mistyped).", TokenHealth.Rejected, null);
+        return new TokenStatus(null, $"GitHub said {(int)resp.StatusCode} {resp.ReasonPhrase}.", TokenHealth.Unknown, null);
     }
 
     /// <summary>Checks the token can see the repo. Returns null when OK, else a plain-English problem.</summary>
@@ -56,7 +73,7 @@ public sealed class GitHubSync
         }
         return resp.StatusCode switch
         {
-            System.Net.HttpStatusCode.Unauthorized => "GitHub rejected the token (expired or mistyped).",
+            System.Net.HttpStatusCode.Unauthorized => "GitHub rejected the token (expired, revoked or mistyped).",
             System.Net.HttpStatusCode.NotFound => $"Can't see {_owner}/{_repo}. Check the name, and that the token has access to that repo.",
             _ => $"GitHub said {(int)resp.StatusCode} {resp.ReasonPhrase}.",
         };
@@ -105,7 +122,7 @@ public sealed class GitHubSync
             System.Net.HttpStatusCode.UnprocessableEntity => $"GitHub says {_repo} can't be made: it probably exists already. If it's yours, just use it.",
             System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.NotFound =>
                 "Your token isn't allowed to create repositories. Make the repo on github.com instead (+ > New repository > Private), then add it to the token.",
-            System.Net.HttpStatusCode.Unauthorized => "GitHub rejected the token (expired or mistyped).",
+            System.Net.HttpStatusCode.Unauthorized => "GitHub rejected the token (expired, revoked or mistyped).",
             _ => $"GitHub said {(int)resp.StatusCode} {resp.ReasonPhrase}.",
         };
     }
@@ -130,7 +147,7 @@ public sealed class GitHubSync
             throw new EmptyRepoException(); // "Git Repository is empty"
         else if (refResp.StatusCode != System.Net.HttpStatusCode.NotFound)
         {
-            throw new HttpRequestException($"Couldn't read branch {_branch}: {(int)refResp.StatusCode} {await refResp.Content.ReadAsStringAsync(ct)}");
+            throw new HttpRequestException($"Couldn't read branch {_branch}: {(int)refResp.StatusCode} {await refResp.Content.ReadAsStringAsync(ct)}", null, refResp.StatusCode);
         }
 
         // Outside the folder: kept as it is (other libraries and projects on the same branch).
@@ -211,6 +228,7 @@ public sealed class GitHubSync
         var body = await resp.Content.ReadAsStringAsync(ct);
         if (resp.StatusCode == System.Net.HttpStatusCode.Conflict && body.Contains("empty", StringComparison.OrdinalIgnoreCase))
             throw new EmptyRepoException(); // PushAsync gives the repo a first README and tries again
-        throw new HttpRequestException($"GitHub: {(int)resp.StatusCode} {resp.ReasonPhrase}: {body}");
+        // The status code goes with it so callers can tell an expired token (401) from other problems.
+        throw new HttpRequestException($"GitHub: {(int)resp.StatusCode} {resp.ReasonPhrase}: {body}", null, resp.StatusCode);
     }
 }

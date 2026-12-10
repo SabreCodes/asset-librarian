@@ -61,6 +61,18 @@
             <TextBox Text="{Binding NewToken}" PasswordChar="•" Watermark="paste a new token (github_pat_...)" MinWidth="280" />
           </ui:SettingsExpanderItem.Footer>
         </ui:SettingsExpanderItem>
+        <ui:SettingsExpanderItem IsVisible="{Binding HasSavedToken}">
+          <!-- Red when the token has expired or runs out within a week. -->
+          <StackPanel Spacing="2">
+            <TextBlock Text="Token expiry" />
+            <TextBlock Text="{Binding TokenExpiryText}" TextWrapping="Wrap" FontSize="12"
+                       Classes.warn="{Binding TokenExpiryWarning}" Classes.dim="{Binding !TokenExpiryWarning}" />
+          </StackPanel>
+          <ui:SettingsExpanderItem.Footer>
+            <Button Content="Open GitHub's token page" Command="{Binding OpenTokenListCommand}"
+                    ToolTip.Tip="Your fine-grained tokens on github.com. Open the token and click Regenerate token to renew it." />
+          </ui:SettingsExpanderItem.Footer>
+        </ui:SettingsExpanderItem>
         <ui:SettingsExpanderItem Content="Check the token and repos" Description="{Binding TestResult}">
           <ui:SettingsExpanderItem.Footer>
             <StackPanel Orientation="Horizontal" Spacing="8">
