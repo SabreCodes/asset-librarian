@@ -551,7 +551,15 @@ public partial class MainViewModel : ObservableObject
             await pc.LoadAsync();
             return;
         }
-        if (ext == ".blend" && !a.IsInContainer) { await ShowBlendPreview(item, paths.Full(a.Path), paths); return; }
+        if (ext == ".blend")
+        {
+            // One inside a zip or package is copied out to the app's scratch folder first.
+            var blendFile = a.IsInContainer ? await Task.Run(() => ContainerAccess.LocalFile(a, paths)) : paths.Full(a.Path);
+            if (item != Current) return;
+            if (blendFile == null) { Details += "\nCouldn't get the .blend out of its package for a preview."; return; }
+            await ShowBlendPreview(item, blendFile, paths);
+            return;
+        }
         bool image = Classifier.IsPreviewableImage(ext), model = Classifier.IsPreviewableModel(ext), audio = a.Kind == AssetKind.Audio, text = Classifier.IsText(ext) || ext is ".xlsx";
         if (!(image || model || audio || text)) return;
 
