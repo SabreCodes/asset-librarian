@@ -89,6 +89,7 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _editLicence = "";
     [ObservableProperty] private string _editDomain = "";
     [ObservableProperty] private string _editNotes = "";
+    [ObservableProperty] private bool _editSourceOnly;
     public string[] Domains => PackDetector.Domains;
 
     public void Initialise()
@@ -368,7 +369,11 @@ public partial class MainViewModel : ObservableObject
         var keep = SelectedPack?.Info?.Key;
         var keepView = SelectedPack?.View;
         Packs.Clear();
-        var all = _views.Where(v => v.Catalogue != null).SelectMany(v => v.Catalogue!.Packs.Where(p => !PackDetector.InQuarantine(p.Key)).Select(p => (v, p, Parked: false))).ToList();
+        // Each page only offers packs it has files for: a pack that is only a .blend isn't in the Library's list, and a pack
+        // with no source files isn't in the Source page's.
+        var all = _views.Where(v => v.Catalogue != null).SelectMany(v => v.Catalogue!.Packs
+            .Where(p => !PackDetector.InQuarantine(p.Key) && (SourceMode ? v.PacksWithSource : v.PacksWithLibraryFiles).Contains(p.Key))
+            .Select(p => (v, p, Parked: false))).ToList();
         if (all.Count == 0 && _views.All(v => v.Catalogue == null)) return;
         if (SourceMode)
             foreach (var v in _views.Where(v => v.Catalogue != null))
@@ -397,8 +402,8 @@ public partial class MainViewModel : ObservableObject
             // Files in _ToDelete are on their way out: the Delete list page deals with them, browsing doesn't show them.
             IEnumerable<AssetRecord> q = v.Catalogue!.Assets.Where(a => !PackDetector.InQuarantine(a.Path));
             // Source files (.blend, .psd, _Source folders...) have their own page; the Library lists the rest.
-            if (SourceMode) q = q.Where(SourceFiles.IsSource).Concat(v.BlendSources);
-            else q = q.Where(a => { if (!SourceFiles.IsSource(a)) return true; sources++; return false; });
+            if (SourceMode) q = q.Where(v.IsSource).Concat(v.BlendSources);
+            else q = q.Where(a => { if (!v.IsSource(a)) return true; sources++; return false; });
             if (SelectedPack?.Info is { } pi) q = q.Where(a => a.PackKey.Equals(pi.Key, StringComparison.OrdinalIgnoreCase));
             if (!IncludePackageContents) q = q.Where(a => !a.IsInContainer);
             if (kindSet) q = q.Where(a => a.Kind == kind);
@@ -422,6 +427,13 @@ public partial class MainViewModel : ObservableObject
         ResultCount = (all.Count > cap ? $"{all.Count:N0} matches, showing the first {cap:N0} (narrow the search)" : $"{all.Count:N0} items") +
                       (hidden > 0 ? $" · {hidden:N0} other files hidden by Models only (textures, materials, prefabs...)" : "") +
                       (!SourceMode && sources > 0 ? $" · {sources:N0} source files are on the Source page" : "");
+        // The preview follows the list: a file that is no longer listed (another pack picked) isn't left showing.
+        if (Current is { } cur && !Assets.Any(x => x.View == cur.View && x.Record.Id.Equals(cur.Record.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            Selection.Clear();
+            SelectionText = "";
+            Current = null;
+        }
     }
 
     /// <summary>What "Models only" keeps: meshes, .blend files and other editable originals (on the Source page), and
@@ -496,6 +508,7 @@ public partial class MainViewModel : ObservableObject
             await pc.LoadAsync();
             return;
         }
+        if (ext == ".blend" && !a.IsInContainer) { await ShowBlendPreview(item, paths.Full(a.Path), paths); return; }
         bool image = Classifier.IsPreviewableImage(ext), model = Classifier.IsPreviewableModel(ext), audio = a.Kind == AssetKind.Audio, text = Classifier.IsText(ext) || ext is ".xlsx";
         if (!(image || model || audio || text)) return;
 
@@ -541,6 +554,35 @@ public partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             Details += "\nPreview failed: " + ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// A .blend on the Source page: Blender exports the whole scene as one model in the app's scratch folder (the .blend
+    /// is only read, never saved), so you see every model in the file together. Reused until the file changes.
+    /// </summary>
+    private async Task ShowBlendPreview(AssetItem item, string full, LibraryPaths paths)
+    {
+        var blender = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(Settings.BlenderPath);
+        if (blender == null) { Details += "\nInstall Blender (free, blender.org) to preview .blend files, or set its path in ⚙ Settings."; return; }
+        var fi = new FileInfo(full);
+        if (!fi.Exists) { Details += "\nThe file isn't there any more (scan again)."; return; }
+        try
+        {
+            Status = $"Asking Blender for a preview of {fi.Name} (a few seconds the first time)...";
+            var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{full}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|colours")))[..16];
+            var fbx = await AssetLibrarian.Core.Blender.BlendSplitter.PreviewAsync(blender, full, Path.Combine(paths.TempDir, "blend-preview", key));
+            var m = await Task.Run(() => ModelPreview.Load(fbx));
+            if (item != Current) return;
+            Viewer.Show(m, Array.Empty<TextureOption>());
+            IsModelPreview = true;
+            Details += $"\nPreview: everything in the .blend together ({m.Meshes.Count} meshes, {m.Triangles:N0} triangles). Blender only reads the file.";
+            Status = "Ready.";
+        }
+        catch (Exception ex)
+        {
+            if (item == Current) Details += "\nPreview failed: " + ex.Message;
+            Status = "Ready.";
         }
     }
 
@@ -787,6 +829,7 @@ public partial class MainViewModel : ObservableObject
     {
         PackEditable = p != null;
         EditName = p?.Name ?? ""; EditVendor = p?.Vendor ?? ""; EditLicence = p?.Licence ?? ""; EditDomain = p?.Domain ?? ""; EditNotes = p?.Notes ?? "";
+        EditSourceOnly = p?.IsSourceOnly ?? false;
     }
 
     [RelayCommand]
@@ -795,9 +838,19 @@ public partial class MainViewModel : ObservableObject
         if (SelectedPack is not { Parked: false, Info: { } p, View: { Catalogue: { } cat } view }) return;
         p.Name = EditName.Trim(); p.Vendor = EditVendor.Trim(); p.Licence = EditLicence.Trim(); p.Domain = EditDomain; p.Notes = EditNotes;
         p.UserEdited = true;
+        bool sourceChanged = EditSourceOnly != p.IsSourceOnly;
+        if (sourceChanged) p.SourceOnly = EditSourceOnly;
         CatalogueStore.Save(view.Paths, cat);
         SelectedPack.Label = p.Name;
-        Status = $"Saved details for {p.Name}. Tidy-up will use the new name.";
+        Status = $"Saved details for {p.Name}. Tidy-up will use the new name." +
+                 (sourceChanged ? (p.IsSourceOnly ? " Its files are now on the Source page." : " Its files are back in the Library.") : "");
+        if (sourceChanged)
+        {
+            // Nothing moves on disk: only which page lists the files changes.
+            view.RefreshSourceKeys();
+            RefreshPacks();
+            ApplyFilter();
+        }
     }
 
     // ---------- Organise, duplicates, delete list, undo ----------

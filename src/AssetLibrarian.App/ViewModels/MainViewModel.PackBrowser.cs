@@ -98,16 +98,34 @@ public partial class MainViewModel
             : $"{PackCards.Count:N0} of {total:N0} packs" + (unlicensed > 0 ? $" · {unlicensed:N0} still need a licence" : " · every pack has a licence");
     }
 
-    /// <summary>Opens a pack: Library shows just its assets.</summary>
+    /// <summary>
+    /// Opens a pack: Library shows just its assets, or the Source page when all it has is source files (a .blend, a
+    /// SourceFiles zip). Its cover (or first model) is picked, so the preview shows this pack and not the last file you looked at.
+    /// </summary>
     [RelayCommand]
     private void OpenPack(PackCard? card)
     {
         if (card == null) return;
+        var key = card.Info.Key;
+        var page = card.View.PacksWithLibraryFiles.Contains(key) || !card.View.PacksWithSource.Contains(key) ? "library" : "source";
         if (!string.IsNullOrEmpty(PackFilter)) PackFilter = "";
-        var item = Packs.FirstOrDefault(p => p.Info?.Key == card.Info.Key && (p.View == null || p.View == card.View));
-        if (item == null) { RefreshPacks(); item = Packs.FirstOrDefault(p => p.Info?.Key == card.Info.Key && p.View == card.View); }
-        if (item != null) SelectedPack = item;
         SearchText = "";
-        Ui.Navigate("library");
+        if (SourceMode != (page == "source")) SourceMode = page == "source";
+        var item = Packs.FirstOrDefault(p => p.Info?.Key == key && p.View == card.View);
+        if (item == null) { RefreshPacks(); item = Packs.FirstOrDefault(p => p.Info?.Key == key && p.View == card.View); }
+        if (item != null) SelectedPack = item;
+        Ui?.Navigate(page);
+        var first = FirstToPreview(card);
+        if (first != null) Ui?.SelectAssets(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { first.Record.Id }, revealMissing: false);
+    }
+
+    /// <summary>What to show first when a pack is opened: its cover if listed, else its first model or .blend, else its first file.</summary>
+    private AssetItem? FirstToPreview(PackCard card)
+    {
+        var listed = Assets.Where(a => a.View == card.View).ToList();
+        return listed.FirstOrDefault(a => card.Cover != null && a.Record.Id.Equals(card.Cover.Record.Id, StringComparison.OrdinalIgnoreCase))
+               ?? listed.Where(a => a.Record.Kind is AssetKind.Model or AssetKind.SourceArt && !a.Record.IsInContainer)
+                        .OrderBy(a => a.Record.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault()
+               ?? listed.FirstOrDefault();
     }
 }

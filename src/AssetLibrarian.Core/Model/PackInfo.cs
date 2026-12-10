@@ -36,6 +36,16 @@ public sealed class PackInfo
 
     public int FileCount { get; set; }
     public long TotalBytes { get; set; }
+
+    /// <summary>Your choice for "everything in this pack is source files" (null: let the app decide, see <see cref="SourceOnlyGuess"/>).</summary>
+    public bool? SourceOnly { get; set; }
+
+    /// <summary>The scan's guess: the pack came from a source-files download ("X_SourceFiles.zip") and has no Unity package.</summary>
+    public bool SourceOnlyGuess { get; set; }
+
+    /// <summary>Every file of the pack (apart from Unity packages) is listed on the Source page, not in the Library.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsSourceOnly => SourceOnly ?? SourceOnlyGuess;
 }
 
 /// <summary>The whole catalogue as stored on disk.</summary>

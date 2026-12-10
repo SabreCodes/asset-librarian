@@ -65,6 +65,9 @@
                     <TextBox Text="{Binding EditLicence}" Watermark="Licence" />
                     <ComboBox ItemsSource="{Binding Domains}" SelectedItem="{Binding EditDomain}" HorizontalAlignment="Stretch" />
                     <TextBox Text="{Binding EditNotes}" Watermark="Notes" />
+                    <CheckBox IsChecked="{Binding EditSourceOnly}" ToolTip.Tip="For a download that is only source files (FBX, textures and the like to edit, e.g. a SourceFiles zip). Its Unity package, if it has one, stays in the Library.">
+                      <TextBlock Text="Everything in this pack is source files (list it on the Source page)" TextWrapping="Wrap" />
+                    </CheckBox>
                     <Button Content="Save pack details" Command="{Binding SavePackCommand}" HorizontalAlignment="Stretch" Classes="accent" />
                   </StackPanel>
                 </Expander>
