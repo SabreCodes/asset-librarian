@@ -438,22 +438,68 @@ public partial class MainViewModel : ObservableObject
 
     /// <summary>Opens or closes a package row in the list, in place (the selection and preview stay).</summary>
     [RelayCommand]
-    public void ToggleOpen(AssetItem? pkg)
+    public void ToggleOpen(AssetItem? row)
     {
-        if (pkg is not { CanOpen: true }) return;
-        var at = Assets.IndexOf(pkg);
+        if (row is not { CanOpen: true }) return;
+        var at = Assets.IndexOf(row);
         if (at < 0) return;
-        var open = !pkg.IsOpen;
-        _packageChoice[PackageKey(pkg.View, pkg.Record.Path)] = open;
-        pkg.IsOpen = open;
+        var open = !row.IsOpen;
+        _packageChoice[OpenKey(row)] = open;
+        row.IsOpen = open;
         if (open)
         {
-            var packs = pkg.View?.Catalogue?.PackIndex();
             int i = at + 1;
-            foreach (var k in pkg.Kids!) Assets.Insert(i++, new AssetItem(k, packs?.GetValueOrDefault(k.PackKey), pkg.View) { Depth = 1 });
+            foreach (var k in RowsUnder(row)) Assets.Insert(i++, k);
         }
         else
-            while (at + 1 < Assets.Count && Assets[at + 1].Depth > 0) Assets.RemoveAt(at + 1);
+            while (at + 1 < Assets.Count && Assets[at + 1].Depth > row.Depth) Assets.RemoveAt(at + 1);
+    }
+
+    /// <summary>Which open/closed choice and sort a row remembers: packages by path, models by id (both per library).</summary>
+    private static string OpenKey(AssetItem row) => row.IsPackage ? PackageKey(row.View, row.Record.Path) : PackageKey(row.View, "#" + row.Record.Id);
+
+    /// <summary>Package rows sorted their own way (right-click > Sort what's inside), by <see cref="OpenKey"/>.</summary>
+    private readonly Dictionary<string, FileSort> _packageSort = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The sort a package's files are shown in: its own if one was picked, else the list's.</summary>
+    public FileSort SortInside(AssetItem pkg) => _packageSort.TryGetValue(OpenKey(pkg), out var s) ? s : ListSorting.Parse(SortBy);
+
+    /// <summary>Right-click > Sort what's inside: sorts just this package's files (null goes back to the list's sort).</summary>
+    public void SetSortInside(AssetItem pkg, FileSort? sort)
+    {
+        if (sort is { } s) _packageSort[OpenKey(pkg)] = s; else _packageSort.Remove(OpenKey(pkg));
+        if (!pkg.IsOpen) { ToggleOpen(pkg); return; }
+        ToggleOpen(pkg); ToggleOpen(pkg); // close and open again, in the new order
+    }
+
+    /// <summary>
+    /// The rows shown under an opened row: a package's files, or a model's textures and materials. A model inside an
+    /// opened package that was opened before opens again.
+    /// </summary>
+    private List<AssetItem> RowsUnder(AssetItem row)
+    {
+        var rows = new List<AssetItem>();
+        var packs = row.View?.Catalogue?.PackIndex();
+        IEnumerable<AssetRecord> kids;
+        if (row.IsPackage)
+        {
+            var sort = SortInside(row);
+            kids = _packageSort.ContainsKey(OpenKey(row)) ? ListSorting.Sort(row.Kids!, sort, a => packs?.GetValueOrDefault(a.PackKey)?.Name ?? a.PackKey) : row.Kids!;
+        }
+        else
+            kids = ListSorting.Sort(row.RelatedIds.Select(id => row.View?.ById(id)).OfType<AssetRecord>().Where(r => !PackDetector.InQuarantine(r.Path)), FileSort.NameAToZ);
+        foreach (var k in kids)
+        {
+            var item = new AssetItem(k, packs?.GetValueOrDefault(k.PackKey), row.View) { Depth = row.Depth + 1 };
+            rows.Add(item);
+            // Textures under a model don't open again (a model's textures are the end of the line).
+            if (row.IsPackage && item.CanOpen && _packageChoice.TryGetValue(OpenKey(item), out var open) && open)
+            {
+                item.IsOpen = true;
+                rows.AddRange(RowsUnder(item));
+            }
+        }
+        return rows;
     }
 
     /// <summary>Tiles view: double-clicking a package shows it opened in the list view.</summary>
@@ -500,7 +546,9 @@ public partial class MainViewModel : ObservableObject
                 // Models only: just 3D models (and .blend files, plus the packages themselves). A model's textures and
                 // materials are in its Related list.
                 // Picking a kind in the dropdown wins, so "Texture" still lists textures with the button on.
-                if (BaseAssetsOnly && !kindSet && !IsModelLike(a)) { hidden++; continue; }
+                // Inside a package everything shows (sounds, images...), except the textures and materials a model in it
+                // uses: those open under the model.
+                if (BaseAssetsOnly && !kindSet && (a.IsInContainer ? v.Groups?.IsRelatedOnly(a.Id) == true : !IsModelLike(a))) { hidden++; continue; }
                 all.Add(a);
                 viewOf[a] = v;
             }
@@ -525,10 +573,17 @@ public partial class MainViewModel : ObservableObject
                 filtering, a => PackageKey(viewOf.GetValueOrDefault(a), a.Path));
             total = rows.Count(r => r.Depth == 0);
             insideCount = all.Count(a => a.IsInContainer);
-            foreach (var r in rows.Take(cap))
+            foreach (var r in rows.Where(r => r.Depth == 0))
             {
+                if (Assets.Count >= cap) break;
                 var v = viewOf.GetValueOrDefault(r.Record);
-                Assets.Add(new AssetItem(r.Record, PackOf(r.Record), v) { Depth = r.Depth, Kids = r.Kids, IsOpen = r.Open });
+                var item = new AssetItem(r.Record, PackOf(r.Record), v) { Kids = r.Record.IsInContainer ? null : r.Kids };
+                Assets.Add(item);
+                // A package opened by the user or by a search, or a model whose textures were opened.
+                var open = item.IsPackage ? r.Open : item.CanOpen && _packageChoice.TryGetValue(OpenKey(item), out var o) && o;
+                if (!open || !item.CanOpen) continue;
+                item.IsOpen = true;
+                foreach (var k in RowsUnder(item)) Assets.Add(k);
             }
         }
         ResultCount = (total > cap ? $"{total:N0} matches, showing the first {cap:N0} (narrow the search)" : $"{total:N0} items") +
@@ -911,20 +966,46 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void OpenExternally()
+    private async Task OpenExternally()
     {
         if (Current?.View is not { } v) return;
-        var f = ContainerAccess.LocalFile(Current.Record, v.Paths);
-        if (f != null) Process.Start(new ProcessStartInfo(f) { UseShellExecute = true });
+        var record = Current.Record;
+        string? f;
+        try { f = await Task.Run(() => ContainerAccess.LocalFile(record, v.Paths)); }
+        catch (Exception ex) { Status = $"Can't open {record.Name}: {ex.Message}"; return; }
+        if (f == null) { Status = $"Can't find {record.Name} on disk."; return; }
+        Status = OpenWithWindows(f);
+    }
+
+    /// <summary>
+    /// Opens a file in its Windows app. A file type with no app (often .fbx) shows the "How do you want to open this file?"
+    /// box instead of failing. Never throws: returns a status line.
+    /// </summary>
+    public static string OpenWithWindows(string file)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(file) { UseShellExecute = true });
+            return "Opened " + Path.GetFileName(file);
+        }
+        catch (System.ComponentModel.Win32Exception) when (OperatingSystem.IsWindows())
+        {
+            // No app is set for this file type: ask Windows to show its "Open with" box.
+            try
+            {
+                Process.Start(new ProcessStartInfo("rundll32.exe") { ArgumentList = { "shell32.dll,OpenAs_RunDLL", file }, UseShellExecute = false });
+                return $"No app is set for {Path.GetExtension(file)} files, so Windows is asking which app to use.";
+            }
+            catch (Exception ex) { return $"Can't open {Path.GetFileName(file)}: {ex.Message}"; }
+        }
+        catch (Exception ex) { return $"Can't open {Path.GetFileName(file)}: {ex.Message}"; }
     }
 
     [RelayCommand]
     private void ShowInExplorer()
     {
         if (Current?.View is not { } v) return;
-        var f = v.Paths.Full(Current.Record.Path);
-        if (OperatingSystem.IsWindows()) Process.Start("explorer.exe", $"/select,\"{f}\"");
-        else Process.Start(new ProcessStartInfo(Path.GetDirectoryName(f)!) { UseShellExecute = true });
+        Reveal(v.Paths.Full(Current.Record.Path));
     }
 
     [RelayCommand]

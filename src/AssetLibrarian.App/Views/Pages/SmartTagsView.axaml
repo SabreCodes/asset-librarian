@@ -56,12 +56,13 @@
             </DataTemplate>
           </ListBox.DataTemplates>
         </ListBox>
-        <!-- By tag: one line per tag; its tick covers every file. -->
-        <ListBox ItemsSource="{Binding Rows}" Background="Transparent" IsVisible="{Binding !ByFile}">
-          <ListBox.ItemTemplate>
-            <DataTemplate>
+        <!-- By tag: one line per tag; its tick covers every file. Open a tag to tick or untick it file by file. -->
+        <ListBox x:Name="TagList" ItemsSource="{Binding Rows}" Background="Transparent" IsVisible="{Binding !ByFile}">
+          <ListBox.DataTemplates>
+            <DataTemplate DataType="vm:SmartTagRow">
               <DockPanel Margin="0,2,16,2">
-                <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Include}" VerticalAlignment="Center" />
+                <Button DockPanel.Dock="Left" Classes="chevron" Content="{Binding Chevron}" Command="{Binding ToggleCommand}" ToolTip.Tip="Show or hide the files that would get this tag" />
+                <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Include}" VerticalAlignment="Center" Margin="4,0,0,0" ToolTip.Tip="Tick or untick this tag on every file" />
                 <StackPanel Spacing="1">
                   <StackPanel Orientation="Horizontal" Spacing="10">
                     <TextBlock Text="{Binding Tag}" FontWeight="SemiBold" />
@@ -72,7 +73,20 @@
                 </StackPanel>
               </DockPanel>
             </DataTemplate>
-          </ListBox.ItemTemplate>
+            <DataTemplate DataType="vm:SmartPick">
+              <DockPanel Margin="56,0,16,0">
+                <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Include}" VerticalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding File.Name}" />
+                  <TextBlock Text="{Binding File.Where}" Classes="dim" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Why}" Classes="dim" FontSize="12" VerticalAlignment="Center" />
+                </StackPanel>
+              </DockPanel>
+            </DataTemplate>
+            <DataTemplate DataType="vm:SmartMoreRow">
+              <TextBlock Text="{Binding Text}" Classes="dim" FontSize="12" Margin="56,4,16,4" />
+            </DataTemplate>
+          </ListBox.DataTemplates>
         </ListBox>
       </Panel>
     </Border>
