@@ -209,7 +209,7 @@
                   </StackPanel>
                 </ui:InfoBar.ActionButton>
               </ui:InfoBar>
-              <ItemsControl ItemsSource="{Binding Bins}">
+              <ItemsControl x:Name="BinsList" ItemsSource="{Binding Bins}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Border Classes="card" Margin="0,0,0,6" Padding="12,8">
@@ -292,7 +292,7 @@
                   </StackPanel>
                 </ui:InfoBar.ActionButton>
               </ui:InfoBar>
-              <ItemsControl ItemsSource="{Binding ProjectLinks}">
+              <ItemsControl x:Name="LinksList" ItemsSource="{Binding ProjectLinks}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
                     <Border Classes="card" Margin="0,0,0,6" Padding="12,8">
