@@ -1,9 +1,9 @@
 {
-  "LibraryRoot": "/tmp/al/Old",
+  "LibraryRoot": "/tmp/demo/My Assets",
   "Libraries": [
     {
-      "Name": "Old",
-      "Root": "/tmp/al/Old"
+      "Name": "My Assets",
+      "Root": "/tmp/demo/My Assets"
     }
   ],
   "ViewAllLibraries": false,
@@ -16,8 +16,5 @@
   "UnityExportBase": "Assets/ThirdParty",
   "Theme": "System",
   "Accent": "Windows",
-  "AuthorAliases": {},
-  "AiProvider": "",
-  "AiEndpoint": "",
-  "AiModel": ""
+  "AuthorAliases": {}
 }
