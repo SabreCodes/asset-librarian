@@ -1,11 +1,20 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:AssetLibrarian.App.ViewModels"
              x:Class="AssetLibrarian.App.Views.Pages.SmartTagsView">
   <DockPanel Margin="28,20,28,20">
     <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
       <Button Content="← Back" Command="{Binding DismissCommand}" ToolTip.Tip="Leave without adding any tags" />
       <TextBlock Text="Smart tags to add" Classes="title" FontSize="24" />
       <TextBlock TextWrapping="Wrap" Text="{Binding Summary}" Classes="dim" />
+      <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+        <ComboBox ItemsSource="{Binding ViewChoices}" SelectedItem="{Binding View}" MinWidth="120" ToolTip.Tip="By file: open a file to see its tags. By tag: one line per tag, for every file at once." />
+        <TextBox Text="{Binding Search}" Watermark="🔍  Search files, packs or tags" Width="280" />
+        <TextBlock Text="Sort by" VerticalAlignment="Center" Margin="8,0,0,0" />
+        <ComboBox ItemsSource="{Binding FileSortChoices}" SelectedItem="{Binding FileSort}" MinWidth="170" IsVisible="{Binding ByFile}" />
+        <ComboBox ItemsSource="{Binding TagSortChoices}" SelectedItem="{Binding TagSort}" MinWidth="170" IsVisible="{Binding !ByFile}" />
+        <TextBlock Text="{Binding ShownText}" Classes="dim" VerticalAlignment="Center" IsVisible="{Binding ByFile}" Margin="8,0,0,0" />
+      </WrapPanel>
     </StackPanel>
     <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,12,0,0" HorizontalAlignment="Right">
       <Button Content="Tick all" Command="{Binding TickAllCommand}" />
@@ -13,23 +22,59 @@
       <Button Content="Add ticked tags" Command="{Binding ApplyCommand}" Classes="accent" />
     </StackPanel>
     <Border Classes="card" Padding="4">
-      <ListBox ItemsSource="{Binding Rows}" Background="Transparent">
-        <ListBox.ItemTemplate>
-          <DataTemplate>
-            <DockPanel Margin="0,2,16,2">
-              <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Include}" VerticalAlignment="Center" />
-              <StackPanel Spacing="1">
-                <StackPanel Orientation="Horizontal" Spacing="10">
-                  <TextBlock Text="{Binding Tag}" FontWeight="SemiBold" />
-                  <TextBlock Text="{Binding Files}" Classes="dim" VerticalAlignment="Center" FontSize="12" />
-                  <TextBlock Text="{Binding Why}" Classes="dim" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" />
+      <Panel>
+        <!-- By file: each file, opened to show its tags (tick or untick each) and a box to add more. -->
+        <ListBox x:Name="FileList" ItemsSource="{Binding FileRows}" Background="Transparent" IsVisible="{Binding ByFile}">
+          <ListBox.DataTemplates>
+            <DataTemplate DataType="vm:SmartFileRow">
+              <DockPanel Margin="0,1,16,1">
+                <Button DockPanel.Dock="Left" Classes="chevron" Content="{Binding Chevron}" Command="{Binding ToggleCommand}" ToolTip.Tip="Show or hide this file's tags" />
+                <CheckBox DockPanel.Dock="Left" IsThreeState="False" IsChecked="{Binding Include}" VerticalAlignment="Center" Margin="4,0,0,0" ToolTip.Tip="Tick or untick all of this file's tags" />
+                <StackPanel Spacing="1" VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Where}" Classes="dim" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding TagsText}" Classes="dim" FontSize="12" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
-                <TextBlock Text="{Binding Examples}" Classes="dim" FontSize="12" TextTrimming="CharacterEllipsis" />
-              </StackPanel>
-            </DockPanel>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
+              </DockPanel>
+            </DataTemplate>
+            <DataTemplate DataType="vm:SmartPick">
+              <DockPanel Margin="56,0,16,0">
+                <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Include}" VerticalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Tag}" />
+                  <TextBlock Text="{Binding Why}" Classes="dim" FontSize="12" VerticalAlignment="Center" />
+                </StackPanel>
+              </DockPanel>
+            </DataTemplate>
+            <DataTemplate DataType="vm:SmartAddRow">
+              <DockPanel Margin="56,2,16,4">
+                <Button DockPanel.Dock="Right" Content="Add" Command="{Binding AddCommand}" Margin="6,0,0,0" />
+                <TextBox Text="{Binding Text}" Watermark="Add tags it missed, e.g. Season/Christmas, Prop" MaxWidth="420" HorizontalAlignment="Left" MinWidth="320" />
+              </DockPanel>
+            </DataTemplate>
+          </ListBox.DataTemplates>
+        </ListBox>
+        <!-- By tag: one line per tag; its tick covers every file. -->
+        <ListBox ItemsSource="{Binding Rows}" Background="Transparent" IsVisible="{Binding !ByFile}">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <DockPanel Margin="0,2,16,2">
+                <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Include}" VerticalAlignment="Center" />
+                <StackPanel Spacing="1">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <TextBlock Text="{Binding Tag}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding Files}" Classes="dim" VerticalAlignment="Center" FontSize="12" />
+                    <TextBlock Text="{Binding Why}" Classes="dim" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding Examples}" Classes="dim" FontSize="12" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </DockPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Panel>
     </Border>
   </DockPanel>
 </UserControl>

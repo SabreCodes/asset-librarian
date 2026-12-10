@@ -86,6 +86,28 @@ if (args[0] == "smarttags")
     Pump(2500);
     Save(tw, Path.Combine(args[2], "2-preview.png"));
     var host = tw.GetVisualDescendants().OfType<AssetLibrarian.App.Views.Pages.SmartTagsView>().FirstOrDefault();
+    if (host?.DataContext is SmartTagsViewModel stv)
+    {
+        // By file: open the first file, untick one tag, add one of your own.
+        var first = stv.FileRows.OfType<SmartFileRow>().First();
+        stv.ToggleFile(first);
+        first.Picks[0].Include = false;
+        var add = stv.FileRows.OfType<SmartAddRow>().First();
+        add.Text = "Mine/Hand added";
+        add.AddCommand.Execute(null);
+        Pump(600);
+        Save(tw, Path.Combine(args[2], "2b-by-file-open.png"));
+        var (sm, own) = stv.Chosen();
+        Console.WriteLine($"by file: {stv.FileRows.Count} rows, {first.Name}: {first.TagsText}; chosen {sm.Count} smart + {own.Count} own");
+        stv.View = "By tag";
+        Pump(600);
+        var part = stv.Rows.FirstOrDefault(r => r.Include == null);
+        foreach (var cb in tw.GetVisualDescendants().OfType<Avalonia.Controls.ComboBox>().Where(c => c.IsEffectivelyVisible)) Console.WriteLine($"  combo sel={cb.SelectedItem} idx={cb.SelectedIndex} n={cb.ItemCount}");
+        Console.WriteLine($"by tag: {stv.Rows.Count} tags, A to Z first: {stv.Rows.FirstOrDefault()?.Tag}; part-ticked: {part?.Tag}");
+        Save(tw, Path.Combine(args[2], "2c-by-tag.png"));
+        stv.View = "By file";
+        Pump(300);
+    }
     (host?.DataContext as SmartTagsViewModel)?.ApplyCommand.Execute(null);
     Pump(800);
     tw.Navigate("library");
