@@ -687,18 +687,41 @@ public partial class ImportReviewViewModel : DialogBase
         foreach (var mesh in m.Meshes)
         {
             // Each mesh can use a different texture, so the list is asked per mesh.
-            if (map != null && MaterialList.TextureFor(map, e.Name, mesh.MeshName, mesh.NodeName) is { } ln && Listed(ln) is { } lpx) { mesh.Texture = lpx; continue; }
+            if (map != null && MaterialList.TextureFor(map, e.Name, mesh.MeshName, mesh.NodeName) is { } ln && Listed(ln) is { } lpx) { mesh.Texture = lpx; mesh.TextureFile = ln; continue; }
             // The texture the material names (if it's a colour texture), else the best guess from the pack.
             var named = mesh.TextureName == null ? null
                 : textures.FirstOrDefault(t => t.Name.Equals(Path.GetFileName(mesh.TextureName), StringComparison.OrdinalIgnoreCase) && TextureGuess.LooksLikeColour(t.Name));
             var pick = named?.Path ?? (mesh.HasOwnColour ? null : guess); // its own colour beats a guess
-            if (pick != null) mesh.Texture = Load(pick);
+            if (pick != null && Load(pick) is { } px) { mesh.Texture = px; mesh.TextureFile = Path.GetFileName(pick.Replace('\\', '/')); }
         }
-        // Colour textures to swap between: the model's own folder first, then the rest of the pack (up to 40).
-        var options = textures.Where(t => TextureGuess.LooksLikeColour(t.Name) && !PackIcon.IsPicture(t.Name))
-            .OrderBy(t => (Path.GetDirectoryName(t.Path.Replace('\\', '/'))?.Replace('\\', '/') ?? "") == folder ? 0 : 1)
-            .ThenBy(t => t.Inner, StringComparer.OrdinalIgnoreCase).Take(40)
-            .Select(t => new TextureOption(t.Inner, () => Load(t.Path))).ToList();
+        // A model shown in its own material colours gets no texture picker: a colour palette on it only looks wrong.
+        if (TextureVariants.PlainColourOnly(m)) return (m, new());
+        var colour = textures.Where(t => TextureGuess.LooksLikeColour(t.Name) && !PackIcon.IsPicture(t.Name)).ToList();
+        var used = m.Meshes.Select(x => x.TextureFile).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // Only real variations of the texture it uses (Texture_01_A, _01_B...); with none found, the pack's colour
+        // textures to try, the model's own folder first (up to 40).
+        var picks = used.Count > 0
+            ? TextureVariants.Of(used, colour, t => t.Name)
+            : colour.OrderBy(t => (Path.GetDirectoryName(t.Path.Replace('\\', '/'))?.Replace('\\', '/') ?? "") == folder ? 0 : 1)
+                .ThenBy(t => t.Inner, StringComparer.OrdinalIgnoreCase).Take(40).ToList();
+        var options = picks.Select(t => new TextureOption(t.Inner, () => Load(t.Path))).ToList();
+        // A listed texture that lives in another pack of the library (e.g. POLYGON Generic): its variations are there too.
+        foreach (var name in used.Where(u => !colour.Any(t => t.Name.Equals(u, StringComparison.OrdinalIgnoreCase))))
+        {
+            var home = cat.Assets.Where(t => t.Kind == AssetKind.Texture && t.Name.Equals(name, StringComparison.OrdinalIgnoreCase) && !PackDetector.InQuarantine(t.Path))
+                .OrderBy(t => t.IsInContainer ? 1 : 0).FirstOrDefault();
+            if (home == null) continue;
+            var siblings = cat.Assets.Where(t => t.Kind == AssetKind.Texture && t.PackKey == home.PackKey && !PackDetector.InQuarantine(t.Path)
+                                                 && Classifier.IsPreviewableImage(t.Extension)
+                                                 && (home.IsInContainer ? t.IsInContainer && t.Path == home.Path : !t.IsInContainer));
+            foreach (var t in TextureVariants.Of(new[] { name }, siblings, t => t.Name))
+                if (!options.Any(o => o.Name.Equals(t.Name, StringComparison.OrdinalIgnoreCase)))
+                    options.Add(new TextureOption(t.Name, () =>
+                    {
+                        try { var lf = ContainerAccess.LocalFile(t, paths); return lf == null ? null : BitmapHelper.LoadPixels(lf); }
+                        catch (Exception) { return null; }
+                    }));
+        }
         return (m, options);
     }
 

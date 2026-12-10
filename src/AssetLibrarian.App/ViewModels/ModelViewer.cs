@@ -24,6 +24,7 @@ public partial class ModelViewer : ObservableObject, IModelPreviewTarget
     private PreviewModel? _shown;
     private readonly ModelCamera _camera = new();
     private List<Pixels?> _auto = new();
+    private List<string?> _autoFiles = new();
     private List<Pixels?> _current = new();
     private List<TextureOption> _options = new();
     private Vector2 _uvOffset;
@@ -54,6 +55,7 @@ public partial class ModelViewer : ObservableObject, IModelPreviewTarget
         _model = model;
         if (!_known.TryGetValue(model, out var auto)) _known[model] = auto = model.Meshes.Select(m => m.Texture).ToList();
         _auto = auto;
+        _autoFiles = model.Meshes.Select(m => m.TextureFile).ToList();
         _current = _auto;
         _options = options?.GroupBy(o => o.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList() ?? new();
         _uvOffset = default;
@@ -108,7 +110,7 @@ public partial class ModelViewer : ObservableObject, IModelPreviewTarget
     {
         _texLoad++;
         _known.Clear();
-        _model = null; _shown = null; _auto = new(); _current = new(); _options = new();
+        _model = null; _shown = null; _auto = new(); _autoFiles = new(); _current = new(); _options = new();
         Image = null; IsActive = false; HasTextures = false;
         TextureChoices.Clear(); HasTextureChoices = false; _texture = null; OnPropertyChanged(nameof(Texture));
         PartChoices.Clear(); HasParts = false; PartsText = ""; _part = null; OnPropertyChanged(nameof(Part));
@@ -128,9 +130,26 @@ public partial class ModelViewer : ObservableObject, IModelPreviewTarget
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 if (_model != model || load != _texLoad) return; // another model or another pick since
-                _current = model.Meshes.Select(_ => t.Result).ToList();
+                _current = Swap(model, pick.Name, t.Result);
                 Apply();
             }));
+    }
+
+    /// <summary>
+    /// The textures with <paramref name="picked"/> swapped in: on the meshes that show a variation of it (other meshes
+    /// keep their own texture), or, when none does, on every mesh that doesn't have a colour of its own.
+    /// </summary>
+    private List<Pixels?> Swap(PreviewModel model, string picked, Pixels? px)
+    {
+        var name = System.IO.Path.GetFileName(picked.Replace('\\', '/'));
+        bool any = _autoFiles.Any(f => f != null && TextureVariants.AreVariations(f, name));
+        return model.Meshes.Select((m, i) =>
+        {
+            var auto = i < _auto.Count ? _auto[i] : null;
+            var file = i < _autoFiles.Count ? _autoFiles[i] : null;
+            if (any) return file != null && TextureVariants.AreVariations(file, name) ? px : auto;
+            return m.HasOwnColour && auto == null ? null : px;
+        }).ToList();
     }
 
     partial void OnPartChanged(string? value)

@@ -523,7 +523,8 @@ public partial class MainViewModel : ObservableObject
                 if (item.Group?.Shapes is { Count: > 0 } shs) Details += $"\nShapes: Main, {string.Join(", ", shs.Select(x => x.Name))}";
                 Details += $"\nMesh: {m.Triangles:N0} triangles, {m.Vertices:N0} vertices, {m.Meshes.Count} meshes, {m.Materials} materials" +
                            (m.Bones > 0 ? $", rigged ({m.Bones} bone links)" : "") + (m.Animations > 0 ? $", {m.Animations} animation clip(s)" : "") +
-                           (m.TextureNames.Count > 0 ? "\nTextures it asks for: " + string.Join(", ", m.TextureNames.Distinct()) : "");
+                           (m.TextureNames.Count > 0 ? "\nTextures it asks for: " + string.Join(", ", m.TextureNames.Distinct()) : "") +
+                           (m.Meshes.Any(x => x.TextureFile != null) ? "\nPreview uses: " + string.Join(", ", m.Meshes.Select(x => x.TextureFile).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)) : "");
             }
             else if (audio)
             {
@@ -574,8 +575,6 @@ public partial class MainViewModel : ObservableObject
                 if (v.TextureIds.Select(id => byId.GetValueOrDefault(id)).FirstOrDefault(r => r != null && IsColour(r)) is { } vt)
                     options.Add((v.Name, vt));
         }
-        foreach (var t in textures.Where(t => IsColour(t) && Classifier.IsPreviewableImage(t.Extension)))
-            if (!options.Any(o => o.Texture.Id == t.Id)) options.Add((t.Name, t));
         var cache = new Dictionary<string, Pixels?>();
         Pixels? Get(AssetRecord t)
         {
@@ -588,23 +587,48 @@ public partial class MainViewModel : ObservableObject
         // That texture can live in another pack (e.g. POLYGON Generic), so look in the whole library if it's not nearby.
         // Each mesh can use a different texture, so the list is asked per mesh.
         var listed = ListedTextures(a, view, textures, m.Meshes);
-        foreach (var t in listed.Values.Distinct().Reverse())
-            if (t != null && !options.Any(o => o.Texture.Id == t.Id)) options.Insert(0, (t.Name, t));
         // Otherwise the texture the material names; otherwise the first colour texture.
         var fallback = listed.Values.FirstOrDefault(t => t != null) ?? textures.FirstOrDefault(IsColour);
+        var used = new List<AssetRecord>();
         foreach (var mesh in m.Meshes)
         {
             var named = mesh.TextureName == null ? null : textures.FirstOrDefault(t => t.Name.Equals(mesh.TextureName, StringComparison.OrdinalIgnoreCase));
             var pick = listed.GetValueOrDefault(mesh) ?? (named != null && IsColour(named) ? named : mesh.HasOwnColour ? null : fallback); // its own colour beats a guess
-            if (pick != null) mesh.Texture = Get(pick);
+            if (pick == null) continue;
+            mesh.Texture = Get(pick);
+            if (mesh.Texture == null) continue;
+            mesh.TextureFile = pick.Name;
+            if (!used.Contains(pick)) used.Add(pick);
         }
-        // Then the other colour textures in the same pack (colour variants like _01_B, _01_C), the model's folder first.
+
+        // A model shown in its own material colours gets no texture picker: a colour palette on it only looks wrong.
+        if (TextureVariants.PlainColourOnly(m)) return options; // only variants someone saved on purpose
+
+        bool Usable(AssetRecord t) => t.Kind == AssetKind.Texture && IsColour(t) && Classifier.IsPreviewableImage(t.Extension)
+                                      && !PackDetector.InQuarantine(t.Path) && !AssetLibrarian.Core.Import.PackIcon.IsPicture(t.Name);
+        if (used.Count > 0)
+        {
+            // Only real variations of the textures it uses (Texture_01_A, _01_B, _02_A...), looked for next to each of them:
+            // not every colour texture of the pack (decals, other atlases).
+            var pool = textures.Where(Usable).ToList();
+            foreach (var u in used)
+                pool.AddRange(view.Catalogue.Assets.Where(t => Usable(t) && t.PackKey == u.PackKey
+                                                                && (u.IsInContainer ? t.IsInContainer && t.Path == u.Path : !t.IsInContainer)));
+            var names = used.Select(u => u.Name).ToList();
+            foreach (var t in TextureVariants.Of(names, pool.DistinctBy(t => t.Id), t => t.Name))
+                if (!options.Any(o => o.Texture.Id == t.Id)) options.Add((t.Name, t));
+            return options;
+        }
+
+        // No texture found for it: offer the colour textures it may use to try, the related ones and then the pack's,
+        // the model's folder first.
+        foreach (var t in textures.Where(t => IsColour(t) && Classifier.IsPreviewableImage(t.Extension)))
+            if (!options.Any(o => o.Texture.Id == t.Id)) options.Add((t.Name, t));
         if (a.PackKey.Length > 0)
         {
             var folder = Path.GetDirectoryName(a.InnerPath ?? a.Path)?.Replace('\\', '/') ?? "";
             foreach (var t in view.Catalogue.Assets
-                         .Where(t => t.Kind == AssetKind.Texture && t.PackKey == a.PackKey && IsColour(t) && Classifier.IsPreviewableImage(t.Extension)
-                                     && !PackDetector.InQuarantine(t.Path) && !AssetLibrarian.Core.Import.PackIcon.IsPicture(t.Name))
+                         .Where(t => t.PackKey == a.PackKey && Usable(t))
                          .OrderBy(t => (Path.GetDirectoryName(t.InnerPath ?? t.Path)?.Replace('\\', '/') ?? "") == folder ? 0 : 1)
                          .ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase).Take(40))
                 if (!options.Any(o => o.Texture.Id == t.Id)) options.Add((t.Name, t));
