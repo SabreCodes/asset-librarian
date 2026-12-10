@@ -29,6 +29,8 @@ public interface IUiHost
     Task<List<string>> PickFiles(string title, string[] patterns);
     /// <summary>A pop-up with a question and two buttons; true when the first (main) button was clicked.</summary>
     Task<bool> Ask(string title, string message, string yes, string no);
+    /// <summary>A pop-up with up to three buttons: 1 = the first (main) button, 2 = the second (when given), 0 = the last one or closed.</summary>
+    Task<int> Choose(string title, string message, string first, string? second, string close);
     void Navigate(string tag);
     Task CopyText(string text);
     void SelectAssets(HashSet<string> ids, bool revealMissing);
