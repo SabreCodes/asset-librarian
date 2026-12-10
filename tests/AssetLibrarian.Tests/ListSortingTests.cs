@@ -47,4 +47,23 @@ public class ListSortingTests
         var shut = PackageTree.Build(new[] { Inside[1] }, FileSort.NameAToZ, null, _ => Pkg, _ => false, filtering: true);
         Assert.Single(shut);
     }
+
+    [Fact]
+    public void SamePackagePathInTwoLibrariesStaysApart()
+    {
+        var pkgA = F("Pirate.unitypackage", kind: AssetKind.UnityPackage);
+        var pkgB = F("Pirate.unitypackage", kind: AssetKind.UnityPackage);
+        var inA = F("Pirate.unitypackage", "Assets/a.fbx");
+        var inB = F("Pirate.unitypackage", "Assets/b.fbx");
+        var lib = new Dictionary<AssetRecord, string>(ReferenceEqualityComparer.Instance) { [pkgA] = "A", [inA] = "A", [pkgB] = "B", [inB] = "B" };
+        string Key(AssetRecord a) => lib[a] + "|" + a.Path;
+        var rows = PackageTree.Build(new[] { pkgA, pkgB, inA, inB }, FileSort.NameAToZ, null,
+            k => k.StartsWith("A") ? pkgA : pkgB, _ => true, filtering: false, keyOf: Key);
+        Assert.Equal(4, rows.Count);
+        var a = rows.FindIndex(r => ReferenceEquals(r.Record, pkgA));
+        var b = rows.FindIndex(r => ReferenceEquals(r.Record, pkgB));
+        Assert.Same(inA, rows[a + 1].Record);
+        Assert.Same(inB, rows[b + 1].Record);
+        Assert.Equal(1, rows[a].Inside);
+    }
 }

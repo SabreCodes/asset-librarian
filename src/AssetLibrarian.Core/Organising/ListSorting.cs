@@ -53,14 +53,17 @@ public static class PackageTree
     /// <param name="packageAt">The package record at a library path (to list a package whose files match but it doesn't).</param>
     /// <param name="choice">True if the user opened the package at this path, false if they closed it, null if neither.</param>
     /// <param name="filtering">True while searching or picking a kind: packages with matches inside open by themselves.</param>
+    /// <param name="keyOf">Which package a file belongs to: its path by default. With several libraries listed together,
+    /// pass one that includes the library, so same-named packages in two libraries stay apart. packageAt and choice get this key.</param>
     public static List<PackageRow> Build(IEnumerable<AssetRecord> matches, FileSort sort, Func<AssetRecord, string>? packName,
-        Func<string, AssetRecord?> packageAt, Func<string, bool?> choice, bool filtering)
+        Func<string, AssetRecord?> packageAt, Func<string, bool?> choice, bool filtering, Func<AssetRecord, string>? keyOf = null)
     {
+        keyOf ??= a => a.Path;
         var all = matches.ToList();
         var top = all.Where(a => !a.IsInContainer).ToList();
-        var inside = all.Where(a => a.IsInContainer).GroupBy(a => a.Path, StringComparer.OrdinalIgnoreCase)
+        var inside = all.Where(a => a.IsInContainer).GroupBy(keyOf, StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-        var listed = top.Select(a => a.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var listed = top.Select(keyOf).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var autoOpen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var path in inside.Keys.ToList())
         {
@@ -74,8 +77,9 @@ public static class PackageTree
         foreach (var a in ListSorting.Sort(top, sort, packName))
         {
             if (a.IsInContainer) { rows.Add(new PackageRow(a, 0, 0, false)); continue; }
-            var kids = inside.GetValueOrDefault(a.Path);
-            var open = kids is { Count: > 0 } && (choice(a.Path) ?? autoOpen.Contains(a.Path));
+            var key = keyOf(a);
+            var kids = inside.GetValueOrDefault(key);
+            var open = kids is { Count: > 0 } && (choice(key) ?? autoOpen.Contains(key));
             var sorted = kids == null ? null : ListSorting.Sort(kids, sort, packName).ToList();
             rows.Add(new PackageRow(a, 0, kids?.Count ?? 0, open) { Kids = sorted });
             if (open) rows.AddRange(sorted!.Select(k => new PackageRow(k, 1, 0, false)));
