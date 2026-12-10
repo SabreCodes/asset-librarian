@@ -230,6 +230,8 @@ public partial class BlendReviewViewModel : DialogBase
         var into = Groups.FirstOrDefault(g => g.Group.Name == intoName && g != from);
         if (into == null) return;
         into.Group.Parts.AddRange(from.Group.Parts);
+        // A kept model merged into one that was left out (a same-shape copy) keeps it: its parts would vanish otherwise.
+        if (from.Include && !into.Include) into.Include = true;
         foreach (var i in from.Images.Where(i => i.Ticked)) into.Images.First(x => x.Name == i.Name).Ticked = true;
         foreach (var g in Groups.Where(g => g.Group.DuplicateOf == from.Group.Name)) { g.Group.DuplicateOf = null; g.Refresh(); }
         Groups.Remove(from);
