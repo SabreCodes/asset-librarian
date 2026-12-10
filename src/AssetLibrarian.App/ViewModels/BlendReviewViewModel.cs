@@ -41,7 +41,10 @@ public partial class BlendGroupItem : ObservableObject, IModelPreviewTarget
     [ObservableProperty] private bool _include;
     [ObservableProperty] private bool _asVariants;
     [ObservableProperty] private Bitmap? _thumbnail;
-    [ObservableProperty] private string? _mergeInto;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(MergeHint))] private string? _mergeInto;
+    /// <summary>The model this one looks like a numbered copy of ("Plank" for "Plank.2"), or null.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(MergeHint))] private string? _suggestedMerge;
+    public string MergeHint => SuggestedMerge != null && SuggestedMerge == MergeInto ? $"Looks like a copy of {SuggestedMerge}: click Merge to join them." : "";
     [ObservableProperty] private string? _previewTexture;
     public ObservableCollection<BlendImageChoice> Images { get; } = new();
     public ObservableCollection<string> TextureChoices { get; } = new();
@@ -132,6 +135,8 @@ public partial class BlendReviewViewModel : DialogBase
                 "and pick their textures. Copies with the same shape are left out so you keep one." +
                 (unlinked > 0 ? $" {unlinked} image(s) in this file aren't used by any material, which is why textures can look missing: tick them where they belong." : "");
         foreach (var g in BlendPack.Suggest(a)) Groups.Add(Make(g));
+        _found = Groups.ToList();
+        Sort();
         NamesChanged();
         foreach (var g in Groups) Render(g);
     }
@@ -157,15 +162,66 @@ public partial class BlendReviewViewModel : DialogBase
         return item;
     }
 
+    /// <summary>
+    /// Refills every card's Merge list (A to Z, numbers in number order) and pre-fills the box for numbered copies:
+    /// "Plank.2" gets "Plank" (or the lowest-numbered Plank). A choice the user made is kept.
+    /// </summary>
     public void NamesChanged()
     {
-        var names = Groups.Select(g => g.Group.Name).ToList();
+        var names = Groups.Select(g => g.Group.Name).OrderBy(n => n, AssetLibrarian.Core.Preview.NaturalOrder.Instance).ToList();
+        int suggested = 0;
         foreach (var g in Groups)
         {
             var keep = g.MergeInto;
             g.OtherGroups.Clear();
             foreach (var n in names.Where(n => n != g.Group.Name)) g.OtherGroups.Add(n);
-            if (keep != null && g.OtherGroups.Contains(keep)) g.MergeInto = keep;
+            var target = PartNames.MergeTarget(g.Group.Name, names);
+            if (target != null && g.Include) suggested++;
+            g.SuggestedMerge = target;
+            g.MergeInto = keep != null && g.OtherGroups.Contains(keep) ? keep : target;
+        }
+        SuggestedMerges = suggested;
+    }
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(MergeAllText), nameof(HasSuggestedMerges))] private int _suggestedMerges;
+    public bool HasSuggestedMerges => SuggestedMerges > 0;
+    public string MergeAllText => $"Merge all numbered copies ({SuggestedMerges})";
+
+    /// <summary>Merges every numbered copy into its suggested model in one go ("Plank.2" into "Plank"). Split undoes it.</summary>
+    [RelayCommand]
+    private void MergeAllSuggested()
+    {
+        var plan = PartNames.Suggestions(Groups.Select(g => g.Group.Name).ToList());
+        foreach (var (from, into) in plan)
+        {
+            var g = Groups.FirstOrDefault(x => x.Group.Name == from);
+            // Copies left out as the same shape stay left out.
+            if (g != null && g.Include && Groups.Any(x => x.Group.Name == into && x != g)) Merge(g, into);
+        }
+        Sort();
+    }
+
+    // ---------- Sort ----------
+    public IReadOnlyList<string> SortChoices { get; } = new[] { "Name A to Z", "Name Z to A", "Most parts first", "As found in the file" };
+    [ObservableProperty] private string _sortBy = "Name A to Z";
+    partial void OnSortByChanged(string value) => Sort();
+    private List<BlendGroupItem>? _found;
+
+    private void Sort()
+    {
+        _found ??= Groups.ToList();
+        IEnumerable<BlendGroupItem> order = SortBy switch
+        {
+            "Name Z to A" => Groups.OrderByDescending(g => g.Group.Name, AssetLibrarian.Core.Preview.NaturalOrder.Instance),
+            "Most parts first" => Groups.OrderByDescending(g => g.Group.Parts.Count).ThenBy(g => g.Group.Name, AssetLibrarian.Core.Preview.NaturalOrder.Instance),
+            "As found in the file" => Groups.OrderBy(g => { var i = _found.IndexOf(g); return i < 0 ? int.MaxValue : i; }),
+            _ => Groups.OrderBy(g => g.Group.Name, AssetLibrarian.Core.Preview.NaturalOrder.Instance),
+        };
+        var sorted = order.ToList();
+        for (int i = 0; i < sorted.Count; i++)
+        {
+            var at = Groups.IndexOf(sorted[i]);
+            if (at != i) Groups.Move(at, i);
         }
     }
 
@@ -174,6 +230,8 @@ public partial class BlendReviewViewModel : DialogBase
         var into = Groups.FirstOrDefault(g => g.Group.Name == intoName && g != from);
         if (into == null) return;
         into.Group.Parts.AddRange(from.Group.Parts);
+        // A kept model merged into one that was left out (a same-shape copy) keeps it: its parts would vanish otherwise.
+        if (from.Include && !into.Include) into.Include = true;
         foreach (var i in from.Images.Where(i => i.Ticked)) into.Images.First(x => x.Name == i.Name).Ticked = true;
         foreach (var g in Groups.Where(g => g.Group.DuplicateOf == from.Group.Name)) { g.Group.DuplicateOf = null; g.Refresh(); }
         Groups.Remove(from);

@@ -72,6 +72,42 @@ if (args[0] == "previews")
 
 // "smarttags <library> <outDir>": Tools > Smart tagging, its preview, then the Library's smart tag pop-up after applying,
 // and the AI service section in Settings.
+// "token <outDir>": Settings with a token that runs out in 3 days (red line), then the "expired" pop-up.
+if (args[0] == "token")
+{
+    var kvm = new MainViewModel();
+    var kw = new MainWindow { DataContext = kvm, Width = 1500, Height = 1000 };
+    kw.Show();
+    kvm.Settings.SetToken("not-a-real-token");
+    kvm.Settings.RecordTokenStatus(AssetLibrarian.Core.Sync.TokenHealth.Expires, DateTimeOffset.Now.AddDays(3).AddHours(2));
+    _ = kw.ShowSettings(new SettingsViewModel(kvm));
+    Pump(1000);
+    void ScrollTo(string start)
+    {
+        var head = kw.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>().FirstOrDefault(t => t.Text?.StartsWith(start) == true);
+        var sv = head?.GetVisualAncestors().OfType<Avalonia.Controls.ScrollViewer>().FirstOrDefault();
+        if (head != null && sv?.Content is Avalonia.Visual c && head.TranslatePoint(new Avalonia.Point(0, 0), c) is { } p0)
+            sv.Offset = new Avalonia.Vector(0, p0.Y - 20);
+    }
+    ScrollTo("AI catalogue");
+    Pump(800);
+    Save(kw, Path.Combine(args[1], "1-settings-expires-soon.png"));
+    kvm.Settings.RecordTokenStatus(AssetLibrarian.Core.Sync.TokenHealth.Expires, DateTimeOffset.Now.AddDays(45));
+    _ = kw.ShowSettings(new SettingsViewModel(kvm));
+    Pump(1000);
+    ScrollTo("AI catalogue");
+    Pump(800);
+    Save(kw, Path.Combine(args[1], "2-settings-fine.png"));
+    kvm.Settings.RecordTokenStatus(AssetLibrarian.Core.Sync.TokenHealth.Rejected, null);
+    _ = kw.ShowSettings(new SettingsViewModel(kvm));
+    Pump(1000);
+    ScrollTo("AI catalogue");
+    _ = kvm.WarnAboutTokenAsync();
+    Pump(4000);
+    Save(kw, Path.Combine(args[1], "3-expired-popup.png"));
+    return 0;
+}
+
 if (args[0] == "smarttags")
 {
     var tvm = new MainViewModel();
@@ -86,6 +122,29 @@ if (args[0] == "smarttags")
     Pump(2500);
     Save(tw, Path.Combine(args[2], "2-preview.png"));
     var host = tw.GetVisualDescendants().OfType<AssetLibrarian.App.Views.Pages.SmartTagsView>().FirstOrDefault();
+    if (host?.DataContext is SmartTagsViewModel stv)
+    {
+        // By file: open the first file, untick one tag, add one of your own.
+        var first = stv.FileRows.OfType<SmartFileRow>().First();
+        stv.ToggleFile(first);
+        first.Picks[0].Include = false;
+        var add = stv.FileRows.OfType<SmartAddRow>().First();
+        add.Text = "Mine/Hand added";
+        add.AddCommand.Execute(null);
+        Pump(600);
+        Save(tw, Path.Combine(args[2], "2b-by-file-open.png"));
+        var (sm, own) = stv.Chosen();
+        Console.WriteLine($"by file: {stv.FileRows.Count} rows, {first.Name}: {first.TagsText}; chosen {sm.Count} smart + {own.Count} own");
+        stv.View = "By tag";
+        Pump(600);
+        var part = stv.Rows.FirstOrDefault(r => r.Include == null);
+        foreach (var cb in tw.GetVisualDescendants().OfType<Avalonia.Controls.ComboBox>().Where(c => c.IsEffectivelyVisible)) Console.WriteLine($"  combo sel={cb.SelectedItem} idx={cb.SelectedIndex} n={cb.ItemCount}");
+        Console.WriteLine("added tag in By tag: " + string.Join(", ", stv.Rows.Where(r => r.Tag.StartsWith("Mine")).Select(r => $"{r.Tag} {r.Files} {r.Why}")));
+        Console.WriteLine($"by tag: {stv.Rows.Count} tags, A to Z first: {stv.Rows.FirstOrDefault()?.Tag}; part-ticked: {part?.Tag}");
+        Save(tw, Path.Combine(args[2], "2c-by-tag.png"));
+        stv.View = "By file";
+        Pump(300);
+    }
     (host?.DataContext as SmartTagsViewModel)?.ApplyCommand.Execute(null);
     Pump(800);
     tw.Navigate("library");
@@ -154,12 +213,110 @@ if (args[0] == "batch")
     return 0;
 }
 
-// "askscan <library> <outDir>": an unscanned library and the import button: the "scan first" pop-up.
+// "menus <library> <outDir>": right-click a pack card, then a Library row, and list (and capture) each menu.
+if (args[0] == "menus")
+{
+    var kvm = new MainViewModel();
+    var kw = new MainWindow { DataContext = kvm, Width = 1500, Height = 900 };
+    kw.Show();
+    kvm.OpenLibrary(args[1]);
+    Pump(500);
+    void RightClickOn(Avalonia.Controls.Control c, string shot)
+    {
+        var at = c.TranslatePoint(new Point(30, 12), kw) ?? new Point();
+        kw.MouseDown(at, Avalonia.Input.MouseButton.Right);
+        kw.MouseUp(at, Avalonia.Input.MouseButton.Right);
+        Pump(800);
+        var menu = AssetLibrarian.App.Views.RightClick.LastMenu;
+        Console.WriteLine($"{shot}: open={menu?.IsOpen}");
+        foreach (var x in menu?.Items.ToList() ?? new List<object?>())
+            Console.WriteLine("   " + (x is Avalonia.Controls.MenuItem mi ? $"{mi.Header}{(mi.IsEnabled ? "" : " (off)")}{(mi.ItemCount > 0 ? " ▸ " + string.Join(", ", mi.Items.OfType<Avalonia.Controls.MenuItem>().Select(k => k.Header)) : "")}" : "----"));
+        Save(kw, Path.Combine(args[2], shot + ".png"));
+        menu?.Hide();
+        Pump(200);
+    }
+    kw.Navigate("packs");
+    Pump(1500);
+    var card = kw.GetVisualDescendants().OfType<Avalonia.Controls.Button>().First(b => b.Classes.Contains("packcard"));
+    RightClickOn(card, "menu-pack");
+    kw.Navigate("library");
+    Pump(800);
+    var row = kw.GetVisualDescendants().OfType<Avalonia.Controls.ListBox>().First(l => l.Name == "AssetList")
+        .GetVisualDescendants().OfType<Avalonia.Controls.ListBoxItem>().First();
+    Console.WriteLine("row: " + (row.DataContext as AssetItem)?.Record.Name + " bounds " + row.Bounds);
+    RightClickOn(row, "menu-library");
+    Console.WriteLine("selected after right-click: " + string.Join(", ", kvm.Selection.Select(a => a.Record.Name)));
+    return 0;
+}
+
+// "blend <analysis.json> <outDir>": the .blend check screen from a saved Blender analysis (no Blender needed).
+if (args[0] == "blend")
+{
+    var bvm = new MainViewModel();
+    var bw = new MainWindow { DataContext = bvm, Width = 1500, Height = 900 };
+    bw.Show();
+    var an = AssetLibrarian.Core.Blender.BlendPack.Load(File.ReadAllText(args[1]));
+    an.Folder = Path.GetDirectoryName(Path.GetFullPath(args[1]))!;
+    var review = new BlendReviewViewModel("Example.blend", an);
+    _ = bw.ShowBlendReview(review);
+    Pump(1500);
+    Console.WriteLine("cards: " + string.Join(", ", review.Groups.Select(g => g.Group.Name + (g.MergeInto != null ? " -> " + g.MergeInto : ""))));
+    Console.WriteLine(review.MergeAllText + " visible=" + review.HasSuggestedMerges);
+    Save(bw, Path.Combine(args[2], "blend-1-suggested.png"));
+    review.MergeAllSuggestedCommand.Execute(null);
+    Pump(800);
+    Console.WriteLine("after merge all: " + string.Join(", ", review.Groups.Select(g => $"{g.Group.Name} ({g.Group.Parts.Count})")));
+    Save(bw, Path.Combine(args[2], "blend-2-merged.png"));
+    return 0;
+}
+
+// "nesting <library> <outDir>": packages closed, one opened, a search inside a package, Z to A, and the Packs sort.
+if (args[0] == "nesting")
+{
+    var nvm = new MainViewModel();
+    var nw = new MainWindow { DataContext = nvm, Width = 1500, Height = 900 };
+    nw.Show();
+    nvm.OpenLibrary(args[1]);
+    nvm.BaseAssetsOnly = false;
+    Pump(600);
+    void Dump(string label) => Console.WriteLine(label + ": " + string.Join(" | ", nvm.Assets.Select(a => new string(' ', a.Depth * 2) + (a.CanOpen ? a.Chevron + " " : "") + a.Name)) + "   [" + nvm.ResultCount + "]");
+    Dump("closed");
+    Save(nw, Path.Combine(args[2], "nest-1-closed.png"));
+    var pkg = nvm.Assets.First(a => a.CanOpen);
+    nvm.ToggleOpen(pkg);
+    Pump(400);
+    Dump("opened");
+    Save(nw, Path.Combine(args[2], "nest-2-opened.png"));
+    nvm.ToggleOpen(pkg);
+    nvm.SearchText = "alpha";
+    Pump(400);
+    Dump("search alpha");
+    Save(nw, Path.Combine(args[2], "nest-3-search.png"));
+    nvm.SearchText = "";
+    nvm.SortBy = "Name Z to A";
+    Pump(400);
+    Dump("Z to A");
+    nvm.SortBy = "Name A to Z";
+    nvm.ShowTiles = true;
+    Pump(400);
+    Dump("tiles");
+    nvm.ShowTiles = false;
+    nw.Navigate("packs");
+    nvm.PackSort = "Size (largest first)";
+    Pump(800);
+    Console.WriteLine("packs by size: " + string.Join(", ", nvm.PackCards.Select(c => c.Name)));
+    Save(nw, Path.Combine(args[2], "nest-4-packs-sort.png"));
+    return 0;
+}
+
+// "askscan <library> <outDir> [other libraries]": an unscanned library and the import button: the "scan first" pop-up.
+// With other libraries in the list it offers "Scan this library" and "Scan all libraries".
 if (args[0] == "askscan")
 {
     var svm = new MainViewModel();
     var sw = new MainWindow { DataContext = svm, Width = 1500, Height = 900 };
     sw.Show();
+    foreach (var other in args.Skip(3)) svm.Settings.AddLibrary(other);
     svm.OpenLibrary(args[1]);
     sw.Navigate("import");
     Pump(500);
@@ -170,6 +327,88 @@ if (args[0] == "askscan")
     foreach (var l in Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(sw)?.Children ?? new Avalonia.Controls.Controls())
         foreach (var btn in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(l).OfType<Avalonia.Controls.Button>().Where(x => x.IsEffectivelyVisible))
             Console.WriteLine($"dialog button: {(btn.Content as Avalonia.Controls.TextBlock)?.Text ?? btn.Content}");
+    return 0;
+}
+
+// "sourcepacks <library> <outDir> <pack name>": scans, opens the pack from the Packs page (the page it lands on, with
+// its first file previewed), then the Source page for that pack.
+if (args[0] == "sourcepacks")
+{
+    var prev = AssetLibrarian.Core.Model.CatalogueStore.Load(new AssetLibrarian.Core.Model.LibraryPaths(args[1]));
+    var scanned = new AssetLibrarian.Core.Scanning.Scanner(args[1]).Scan(prev);
+    AssetLibrarian.Core.Model.CatalogueStore.Save(new AssetLibrarian.Core.Model.LibraryPaths(args[1]), scanned);
+    var qvm = new MainViewModel();
+    if (File.Exists("/usr/bin/blender")) qvm.Settings.BlenderPath = "/usr/bin/blender"; // the Linux box this runs on
+    var qw = new MainWindow { DataContext = qvm, Width = 1500, Height = 900 };
+    qw.Show();
+    qvm.OpenLibrary(args[1]);
+    Pump(500);
+    qw.Navigate("packs");
+    Pump(2500);
+    Save(qw, Path.Combine(args[2], "1-packs.png"));
+    Console.WriteLine("packs: " + string.Join(" | ", qvm.PackCards.Select(c => $"{c.Name} ({c.LicenceText}, {c.Vendor})")));
+    var card = qvm.PackCards.FirstOrDefault(c => c.Name == args[3]);
+    if (card != null)
+    {
+        card.OpenCommand!.Execute(null);
+        Pump(6000);
+        Console.WriteLine($"opened {card.Name}: source page={qvm.SourceMode} items={qvm.Assets.Count} current={qvm.Current?.Record.Name ?? "none"}");
+        Save(qw, Path.Combine(args[2], "2-opened-pack.png"));
+        qw.Navigate("source");
+        Pump(500);
+        var blend = qvm.Assets.FirstOrDefault(a => a.Record.Extension == ".blend");
+        Console.WriteLine("source page packs: " + string.Join(" | ", qvm.Packs.Select(p => p.Label)) + $" · items={qvm.Assets.Count}");
+        if (blend != null) { qw.SelectAssets(new HashSet<string> { blend.Record.Id }, false); Pump(20000); }
+        Console.WriteLine("details: " + qvm.Details.Replace("\n", " / "));
+        Save(qw, Path.Combine(args[2], "3-source-blend.png"));
+        qw.Navigate("library");
+        Pump(500);
+        Console.WriteLine("library page packs: " + string.Join(" | ", qvm.Packs.Select(p => p.Label)));
+    }
+    return 0;
+}
+
+// "blendimport <library> <blend> <outDir>": the import review for a .blend as the grouping screen leaves it
+// (made up here, Blender isn't needed): the "Original .blend (source file)" choice.
+if (args[0] == "blendimport")
+{
+    var bvm2 = new MainViewModel();
+    var bw2 = new MainWindow { DataContext = bvm2, Width = 1500, Height = 900 };
+    bw2.Show();
+    bvm2.OpenLibrary(args[1]);
+    Pump(300);
+    var work = Path.Combine(Path.GetTempPath(), "shot-blend-" + Guid.NewGuid().ToString("N")[..6]);
+    Directory.CreateDirectory(Path.Combine(work, "export"));
+    File.WriteAllText(Path.Combine(work, "export", "Scroll.fbx"), "fbx");
+    var a = new AssetLibrarian.Core.Blender.BlendAnalysis { File = Path.GetFileName(args[2]), Folder = work };
+    var pr = AssetLibrarian.Core.Blender.BlendPack.BuildReview(args[2], a, new List<AssetLibrarian.Core.Blender.BlendGroup> { new() { Name = "Scroll", Parts = { "Plane" } } },
+        new() { ["Scroll"] = "Scroll.fbx" }, Path.Combine(work, "export"), Path.Combine(work, "Scrolls.zip"));
+    var review = new ImportReviewViewModel(bvm2, new List<(string, Func<AssetLibrarian.Core.Import.PackReview>)> { (Path.GetFileName(args[2]), () => pr) });
+    _ = bw2.ShowImportReview(review);
+    Pump(2000);
+    Save(bw2, Path.Combine(args[3], "blend-import.png"));
+    return 0;
+}
+
+// "setup <outDir> <main library> <new library>": the setup page with a library just added and "Import" picked:
+// the "Import into" choice suggests the new library.
+if (args[0] == "setup")
+{
+    var uvm = new MainViewModel();
+    var uw = new MainWindow { DataContext = uvm, Width = 1500, Height = 900 };
+    uw.Show();
+    uvm.OpenLibrary(args[2]);
+    var setup = new SetupViewModel(uvm);
+    typeof(SetupViewModel).GetMethod("AddLibraryRow", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(setup, new object[] { args[3] });
+    _ = uw.ShowSetup(setup);
+    Pump(800);
+    setup.NextScan = false; setup.NextImport = true; // as if the Import option was clicked
+    Pump(300);
+    var sv = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(uw).OfType<Avalonia.Controls.ScrollViewer>().FirstOrDefault(x => x.DataContext == setup);
+    sv?.ScrollToEnd();
+    Pump(800);
+    Save(uw, Path.Combine(args[1], "setup-import-into.png"));
+    Console.WriteLine($"import into: {setup.ImportInto?.Name} ({setup.ImportInto?.Root}), shown = {setup.ShowImportInto}");
     return 0;
 }
 

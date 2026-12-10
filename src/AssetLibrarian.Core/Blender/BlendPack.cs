@@ -312,6 +312,7 @@ public static partial class BlendPack
         }
         var r = Import.PackImporter.Analyse(zipPath);
         r.OriginalPath = blendFile;
+        r.KeepArchive = true; // the .blend is kept as the pack's source file unless you untick it
         r.SourceBytes = new FileInfo(blendFile).Length;
         r.Name = Path.GetFileNameWithoutExtension(blendFile);
         r.Domain = "3D";

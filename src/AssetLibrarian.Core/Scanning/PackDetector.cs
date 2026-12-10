@@ -88,7 +88,7 @@ public static partial class PackDetector
     }
 
     /// <summary>
-    /// Puts a .unitypackage (in "Unity Packages/Vendor") or a kept archive (in "_Archives") into the organised pack folder
+    /// Puts a .unitypackage (in "Unity Packages/Vendor") or a kept archive or .blend (in "_Archives") into the organised pack folder
     /// it came with, so one pack shows as one card instead of three. The import record says which files arrived together;
     /// for packs imported before that, or moved since, the names have to match (same vendor, same name apart from
     /// "Pack", version and Unity tags) and only one folder may fit. Call after <see cref="PackKeyFor"/> has set the keys.
@@ -122,10 +122,13 @@ public static partial class PackDetector
         foreach (var a in assets)
         {
             if (!a.PackKey.Equals(a.Path, StringComparison.OrdinalIgnoreCase)) continue; // already in a folder pack
-            if (Classifier.Classify(a.Path) is not (AssetKind.UnityPackage or AssetKind.Archive)) continue;
+            var kind = Classifier.Classify(a.Path);
+            // A .blend kept by the import (older versions put it in _Archives) belongs to the pack made from it too.
+            if (kind is not (AssetKind.UnityPackage or AssetKind.Archive or AssetKind.SourceArt)) continue;
             if (byImport.TryGetValue(a.Path, out var target)) { a.PackKey = target; continue; }
             var segs = a.Path.Split('/');
-            var name = JoinKey(NiceName(a.Path));
+            if (kind == AssetKind.SourceArt && !(segs.Length >= 2 && segs[0].Equals(ArchivesFolder, StringComparison.OrdinalIgnoreCase))) continue;
+            var name = JoinKey(NiceName(kind == AssetKind.SourceArt ? System.IO.Path.ChangeExtension(a.Path, null) : a.Path));
             if (name.Length == 0) continue;
             List<string>? fits = null;
             if (segs.Length == 3 && segs[0].Equals(UnityPackagesFolder, StringComparison.OrdinalIgnoreCase))

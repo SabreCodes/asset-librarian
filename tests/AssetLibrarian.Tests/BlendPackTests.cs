@@ -86,11 +86,11 @@ public class BlendImportTests
             r.Vendor = "Me"; r.Licence = "Bought / custom licence"; r.LicenceConfirmed = true;
             var cat = new AssetLibrarian.Core.Model.Catalogue();
             var res = AssetLibrarian.Core.Import.PackImporter.Apply(r, cat, paths, DateTime.Now);
-            Assert.Equal(3, res.Written);
+            Assert.Equal(4, res.Written); // model, two textures and the .blend kept as the pack's source file
             var g = Assert.Single(cat.Groups);
             Assert.EndsWith("Models/Scroll-1.fbx", g.MainId);
             Assert.Equal(2, g.Variants!.Count);
-            Assert.EndsWith("_ToDelete/Imported archives/Scrolls.blend", res.ArchiveMovedTo); // the .blend, not the app's temp zip
+            Assert.Equal("3D/Me/Scrolls/_Source/Scrolls.blend", res.ArchiveMovedTo); // the .blend, not the app's temp zip
             Assert.True(File.Exists(Path.Combine(work, "Scrolls.zip")));
         }
         finally

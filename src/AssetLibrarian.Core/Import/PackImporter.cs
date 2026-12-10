@@ -92,6 +92,9 @@ public sealed class PackReview
     /// "Keep the original" and _ToDelete apply to this file. The made zip is the app's own temp file.
     /// </summary>
     public string? OriginalPath { get; set; }
+    /// <summary>The original is a file you edit (a .blend): kept, it goes in the pack's _Source folder as a source file
+    /// (listed on the Source page) instead of _Archives.</summary>
+    public bool OriginalIsSource => OriginalPath != null && Classifier.Classify(OriginalPath) == AssetKind.SourceArt;
     public List<PlannedGroup> Groups { get; } = new();
     /// <summary>Models marked as other versions of a model during the review: main path → other paths (inside the archive).</summary>
     public Dictionary<string, List<string>> Shapes { get; } = new(StringComparer.OrdinalIgnoreCase);
@@ -153,6 +156,10 @@ public static partial class PackImporter
         bool loose = LooseFiles.IsLoose(archivePath);
         var review = new PackReview { SourcePath = archivePath, SourceBytes = loose ? listed.Sum(e => e.Size) : new FileInfo(archivePath).Length };
         bool hasPackage = paths.Any(p => p.EndsWith(".unitypackage", StringComparison.OrdinalIgnoreCase));
+        // A download that is all source files ("POLYGON_Generic_SourceFiles.zip", or one whose only folder is "SourceFiles"):
+        // everything in it is source, not just one folder.
+        bool allSource = !loose && (SourceFiles.IsSourceFilesName(System.IO.Path.GetFileNameWithoutExtension(archivePath))
+                                    || (strip.Length > 0 && SourceFiles.IsSourceFolderName(strip.TrimEnd('/').Split('/')[^1])));
 
         for (int i = 0; i < listed.Count; i++)
         {
@@ -163,7 +170,7 @@ public static partial class PackImporter
             var role = IsJunk(p) ? EntryRole.Junk
                 : LicenceStore.IsLicenceName(name) ? EntryRole.Licence
                 : IsLink(name, listed[i].Size) ? EntryRole.Link
-                : hasPackage && IsSource(inner, kind) ? EntryRole.Source
+                : kind != AssetKind.UnityPackage && (allSource || IsSource(inner, kind)) ? EntryRole.Source
                 : EntryRole.Asset;
             review.Entries.Add(new ReviewEntry
             {
@@ -194,6 +201,8 @@ public static partial class PackImporter
             .Select(e => new AssetRecord { Path = e.Inner, Name = e.Name, Kind = e.Kind, Size = e.Size, Extension = System.IO.Path.GetExtension(e.Name) }).ToList();
         review.Domain = hasPackage && fake.All(f => f.Kind is not AssetKind.Audio) ? "3D" : PackDetector.GuessDomain(review.Name, fake);
         review.Tags = SuggestPackTags(review, fake);
+        // Without a Unity package there's nothing to weigh them against: keep them (in the pack's _Source folder) unless you say otherwise.
+        if (review.HasSource && !hasPackage) review.Source = SourceChoice.KeepInSourceFolder;
         return review;
     }
 
@@ -252,13 +261,14 @@ public static partial class PackImporter
     [GeneratedRegex(@"donat|patreon|ko-?fi|paypal|support[ _-]?me|follow|website|links?\b|more[ _-]?assets|itch|discord|twitter|youtube|buy[ _-]?me", RegexOptions.IgnoreCase)]
     private static partial Regex LinkName();
 
-    /// <summary>Synty-style source files next to a .unitypackage: the SourceFiles folder or zip.</summary>
+    /// <summary>Synty-style source files: a SourceFiles / Source folder, or a zip with "Source" in its name
+    /// ("Adult_Face_Plates_SourceFiles.zip"). Unity packages never are.</summary>
     public static bool IsSource(string inner, AssetKind kind)
     {
         if (kind == AssetKind.UnityPackage) return false;
-        var first = inner.Split('/')[0];
-        return Regex.IsMatch(first, @"source[ _-]?files?|^_?source$", RegexOptions.IgnoreCase)
-               || (kind == AssetKind.Archive && Regex.IsMatch(System.IO.Path.GetFileName(inner), @"source", RegexOptions.IgnoreCase));
+        var segs = inner.Split('/');
+        if (segs.Take(segs.Length - 1).Any(SourceFiles.IsSourceFolderName)) return true;
+        return kind == AssetKind.Archive && SourceFiles.HasSourceWord(System.IO.Path.GetFileNameWithoutExtension(inner));
     }
 
     public static byte[] ReadEntry(string archivePath, string entryPath)
@@ -292,9 +302,13 @@ public static partial class PackImporter
         + (r.KeepArchive && !r.IsLoose && !PathSafety.IsInside(r.OriginalPath ?? r.SourcePath, paths.Root) ? r.SourceBytes : 0);
 
     /// <summary>Where each ticked entry goes (library paths). Unity packages go with the others in "Unity Packages/Vendor".</summary>
-    public static List<(ReviewEntry Entry, string To)> Targets(PackReview r, LibraryPaths paths)
+    public static List<(ReviewEntry Entry, string To)> Targets(PackReview r, LibraryPaths paths) => Targets(r, paths, PackFolder(r, paths));
+
+    /// <summary>The pack's folder in the library: the one it was added to, or a new one (never a folder that already has files).</summary>
+    public static string PackFolder(PackReview r, LibraryPaths paths) => r.ExistingFolder ?? UniqueFolder(paths, r.Destination);
+
+    private static List<(ReviewEntry Entry, string To)> Targets(PackReview r, LibraryPaths paths, string dest)
     {
-        var dest = r.ExistingFolder ?? UniqueFolder(paths, r.Destination);
         var list = new List<(ReviewEntry, string)>();
         var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var e in r.Entries.Where(e => e.Include))
@@ -328,7 +342,8 @@ public static partial class PackImporter
     public static ImportResult Apply(PackReview r, Catalogue cat, LibraryPaths paths, DateTime now, IProgress<string>? progress = null, CancellationToken ct = default)
     {
         if (r.Blocker is { } why) throw new InvalidOperationException(why);
-        var targets = Targets(r, paths);
+        var dest = PackFolder(r, paths);
+        var targets = Targets(r, paths, dest);
         var ops = new FileOps(paths);
         var batch = ops.NewBatch();
         ops.Log(new JournalEntry { Batch = batch, Label = "Import", Time = now, Op = "extract", From = r.SourcePath, To = r.Destination });
@@ -432,7 +447,9 @@ public static partial class PackImporter
         else if (PathSafety.IsInside(original, paths.Root))
         {
             var rel = System.IO.Path.GetRelativePath(paths.Root, original).Replace('\\', '/');
-            var folder = r.KeepArchive ? PackDetector.ArchivesFolder : $"{PackDetector.ToDeleteFolder}/Imported archives";
+            // A kept .blend is a source file of the pack: it goes in the pack's _Source folder (moved, so Undo puts it back).
+            var folder = !r.KeepArchive ? $"{PackDetector.ToDeleteFolder}/Imported archives"
+                : r.OriginalIsSource ? $"{dest}/_Source" : PackDetector.ArchivesFolder;
             var to = $"{folder}/{System.IO.Path.GetFileName(rel)}";
             for (int i = 2; File.Exists(paths.Full(to)); i++) to = $"{folder}/{System.IO.Path.GetFileNameWithoutExtension(rel)} ({i}){System.IO.Path.GetExtension(rel)}";
             var err = ops.Move(rel, to, batch, "Import", cat);
@@ -441,12 +458,16 @@ public static partial class PackImporter
         }
         else if (r.KeepArchive)
         {
-            var to = $"{PackDetector.ArchivesFolder}/{System.IO.Path.GetFileName(original)}";
-            for (int i = 2; File.Exists(paths.Full(to)); i++) to = $"{PackDetector.ArchivesFolder}/{System.IO.Path.GetFileNameWithoutExtension(original)} ({i}){System.IO.Path.GetExtension(original)}";
+            var folder = r.OriginalIsSource ? $"{dest}/_Source" : PackDetector.ArchivesFolder;
+            var to = $"{folder}/{System.IO.Path.GetFileName(original)}";
+            for (int i = 2; File.Exists(paths.Full(to)); i++) to = $"{folder}/{System.IO.Path.GetFileNameWithoutExtension(original)} ({i}){System.IO.Path.GetExtension(original)}";
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(paths.Full(to))!);
             File.Copy(original, paths.Full(to), overwrite: false); // a copy: the original outside the library isn't touched
             kept = to; movedTo = to;
         }
+
+        // A .blend kept as a source file is one of the pack's files: same pack, same licence.
+        if (kept != null && r.OriginalIsSource) written.Add(kept);
 
         // 4. Remember the import and the licence link.
         var record = new ImportedPack
