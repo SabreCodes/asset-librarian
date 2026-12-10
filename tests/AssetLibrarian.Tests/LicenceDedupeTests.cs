@@ -202,4 +202,19 @@ public class LicenceDedupeTests : IDisposable
         Assert.True(File.Exists(Path.Combine(LicDir, "Synty EULA licence (2).txt")));
         Assert.Equal("_Licenses/Synty EULA licence (2).txt", cat.Imported[1].LicenceFile);
     }
+
+    [Fact]
+    public void Undo_never_links_packs_to_a_different_file_now_at_the_old_path()
+    {
+        var cat = OldLibrary(2);
+        var r = LicenceDedupe.Apply(LicenceDedupe.Plan(cat, _paths), cat, _paths, DateTime.Now);
+        WriteLicence("Synty EULA licence (2).txt", "A different licence that arrived later.\n");
+
+        var fails = new FileOps(_paths).Undo(r.Batch, cat);
+
+        Assert.Single(fails); // the copy can't go back: something else is there now
+        Assert.True(File.Exists(Path.Combine(_root, "_ToDelete", "Duplicate licences", "Synty EULA licence (2).txt")));
+        Assert.All(cat.Imported, i => Assert.Equal("_Licenses/Synty EULA licence.txt", i.LicenceFile));
+        Assert.DoesNotContain(cat.LicenceLinks, l => l.File == "_Licenses/Synty EULA licence (2).txt");
+    }
 }

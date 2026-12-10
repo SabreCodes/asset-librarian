@@ -112,6 +112,7 @@ public sealed class FileOps
         var failures = new List<MoveFailure>();
         var moves = ReadJournal().Where(e => e.Batch == batch && e.Op == "move").Reverse().ToList();
         var undoBatch = NewBatch();
+        var restored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in moves)
         {
             var dst = _paths.Full(m.To!);
@@ -120,13 +121,15 @@ public sealed class FileOps
             if (File.Exists(src)) { failures.Add(new() { From = m.To!, To = m.From!, Reason = "something else now exists at the original path" }); continue; }
             Directory.CreateDirectory(System.IO.Path.GetDirectoryName(src)!);
             File.Move(dst, src, overwrite: false);
+            restored.Add(m.From!);
             if (!m.To!.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)) catalogue?.RenamePath(m.To!, m.From!);
         }
         // Licence clean-up: packs that were pointed at the kept copy point at their own copy again, once it's back.
         if (catalogue != null)
         {
             var relinks = ReadJournal().Where(e => e.Batch == batch && e.Op == "relink").Reverse().ToList();
-            foreach (var r in relinks.Where(r => r.From != null && File.Exists(_paths.Full(r.From))))
+            // Only for copies this undo actually moved back: a different file now at that path must never get the links.
+            foreach (var r in relinks.Where(r => r.From != null && restored.Contains(r.From)))
                 LicenceDedupe.Revert(catalogue, r);
             if (relinks.Count > 0) Scanner.ApplyLicenceLinks(catalogue);
         }

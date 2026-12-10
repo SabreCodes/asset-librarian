@@ -44,6 +44,8 @@ public partial class MainViewModel
     // ---------- Duplicate licences in _Licenses ----------
 
     private List<LicenceDuplicate>? _licencePlan;
+    // The library the check was made in: the plan is only applied there, never to a library you switched to since.
+    private Catalogue? _licencePlanCatalogue;
     [ObservableProperty] private string _licenceFixText = "";
     [ObservableProperty] private bool _licenceFixReady;
 
@@ -56,6 +58,7 @@ public partial class MainViewModel
         await RunBusy("Checking licences", async ct =>
         {
             _licencePlan = await Task.Run(() => LicenceDedupe.Plan(cat, paths), ct);
+            _licencePlanCatalogue = cat;
             int extras = _licencePlan.Sum(d => d.Extras.Count);
             LicenceFixReady = extras > 0;
             LicenceFixText = extras == 0
@@ -74,13 +77,20 @@ public partial class MainViewModel
     {
         if (_licencePlan is not { Count: > 0 } plan || Catalogue == null || Paths == null) return;
         var cat = Catalogue; var paths = Paths;
+        if (!ReferenceEquals(cat, _licencePlanCatalogue))
+        {
+            LicenceFixReady = false; _licencePlan = null; _licencePlanCatalogue = null;
+            LicenceFixText = "You changed library since the check. Press Check again to see this library's licences first.";
+            Status = LicenceFixText;
+            return;
+        }
         await RunBusy("Tidying licences", async ct =>
         {
             var r = await Task.Run(() => LicenceDedupe.Apply(plan, cat, paths, DateTime.Now), ct);
             CatalogueStore.Save(paths, cat);
             AfterCatalogueChanged();
             RefreshBins();
-            LicenceFixReady = false; _licencePlan = null;
+            LicenceFixReady = false; _licencePlan = null; _licencePlanCatalogue = null;
             LicenceFixText = $"Done: moved {r.Moved} extra licence cop{(r.Moved == 1 ? "y" : "ies")} to _ToDelete/Duplicate licences and pointed their packs at the one kept copy. Undo puts it all back."
                              + (r.Problems.Count > 0 ? $"\n{r.Problems.Count} problem(s):\n" + string.Join("\n", r.Problems.Take(20).Select(p => "• " + p)) : "");
             Status = LicenceFixText.Split('\n')[0];
