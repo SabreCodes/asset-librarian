@@ -3,6 +3,7 @@
              xmlns:ui="using:FluentAvalonia.UI.Controls"
              xmlns:svc="using:AssetLibrarian.App.Services"
              xmlns:pages="using:AssetLibrarian.App.Views.Pages"
+             xmlns:ctl="using:AssetLibrarian.App.Views.Controls"
              x:Class="AssetLibrarian.App.Views.Pages.LibraryPage">
   <DockPanel Margin="20,16,20,12">
     <!-- Command row -->
@@ -130,7 +131,7 @@
       </ui:InfoBar.ActionButton>
     </ui:InfoBar>
 
-    <Grid ColumnDefinitions="*,8,440">
+    <Grid ColumnDefinitions="*,8,520">
       <!-- Assets -->
       <Border Classes="card" Grid.Column="0" Padding="4">
         <Panel>
@@ -183,128 +184,162 @@
         </Panel>
       </Border>
 
-      <GridSplitter Grid.Column="1" Background="Transparent" />
+      <!-- Drag to make the preview panel wider or narrower. -->
+      <GridSplitter Grid.Column="1" Background="Transparent" ResizeDirection="Columns" ToolTip.Tip="Drag to resize the preview panel" />
 
-      <!-- Preview -->
+      <!-- Preview: title, asset picker (packages and archives), the preview itself, then Info, Tags and Related.
+           The picker and the Info/Tags/Related area scroll on their own, so the preview always stays in view. -->
       <Border Classes="card" Grid.Column="2">
-        <ScrollViewer>
-          <!-- Room on the right for the scroll bar, so it never sits on top of the text. -->
-          <StackPanel Spacing="10" Margin="0,0,16,0">
-            <TextBlock Text="Preview" Classes="h" />
-            <pages:PackageContentsView DataContext="{Binding PackageContents}"
-                                       IsVisible="{Binding $parent[UserControl].DataContext.PackageContents, Converter={x:Static ObjectConverters.IsNotNull}}" />
-            <pages:ModelPreviewView DataContext="{Binding Viewer}" IsVisible="{Binding IsActive}" />
-            <Border Classes="well" MinHeight="180">
-              <Border.IsVisible>
-                <MultiBinding Converter="{x:Static BoolConverters.And}">
-                  <Binding Path="!IsModelPreview" />
-                  <Binding Path="PackageContents" Converter="{x:Static ObjectConverters.IsNull}" />
-                </MultiBinding>
-              </Border.IsVisible>
-              <Panel>
-                <Image x:Name="PreviewImage" Source="{Binding PreviewImage}" Stretch="Uniform" MaxHeight="420" />
-                <TextBlock Text="Select a file to preview it" Classes="dim" HorizontalAlignment="Center" VerticalAlignment="Center"
-                           IsVisible="{Binding Current, Converter={x:Static ObjectConverters.IsNull}}" />
+        <ctl:PreviewStack Spacing="10">
+          <TextBlock Text="Preview" Classes="h" />
+
+          <!-- Asset picker: what's inside the selected package or archive -->
+          <pages:PackageContentsView DataContext="{Binding PackageContents}"
+                                     IsVisible="{Binding $parent[UserControl].DataContext.PackageContents, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+          <!-- The preview: fills the room it's given, landscape -->
+          <DockPanel ctl:PreviewStack.Grows="True">
+            <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,6,0,0">
+              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasColourChoices}">
+                <TextBlock Text="Colour" VerticalAlignment="Center" />
+                <ComboBox ItemsSource="{Binding ModelColourChoices}" SelectedItem="{Binding ModelColour}" MinWidth="160"
+                          ToolTip.Tip="This model's colours come from one texture sheet: each colour shows another square of it" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasShapeChoices}">
+                <TextBlock Text="Shape" VerticalAlignment="Center" />
+                <ComboBox ItemsSource="{Binding ModelShapeChoices}" SelectedItem="{Binding ModelShape}" MinWidth="160"
+                          ToolTip.Tip="Other versions of this asset (e.g. open and closed). All of them go to a project together." />
+                <Button Command="{Binding SeparateShapeCommand}" Content="Make it its own asset" FontSize="12"
+                        ToolTip.Tip="Takes the shape shown out of this asset, so it's listed on its own again" />
+              </StackPanel>
+              <Button Command="{Binding PlayAudioCommand}" IsVisible="{Binding IsAudioPreview}" Classes="accent" HorizontalAlignment="Left"><TextBlock Text="▶ Play / ■ Stop" /></Button>
+            </StackPanel>
+            <Panel>
+              <!-- Inside a package or archive: the file picked above -->
+              <pages:PackagePreviewView DataContext="{Binding PackageContents}"
+                                        IsVisible="{Binding $parent[UserControl].DataContext.PackageContents, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <!-- Any other file -->
+              <Panel IsVisible="{Binding PackageContents, Converter={x:Static ObjectConverters.IsNull}}">
+                <pages:ModelPreviewView DataContext="{Binding Viewer}" IsVisible="{Binding IsActive}" />
+                <ctl:PreviewSurface MinHeight="140" IsVisible="{Binding !IsModelPreview}">
+                  <Border Classes="well" ClipToBounds="True">
+                    <Panel>
+                      <Image x:Name="PreviewImage" Source="{Binding PreviewImage}" Stretch="Uniform" />
+                      <TextBox Text="{Binding PreviewText}" IsVisible="{Binding PreviewText, Converter={x:Static ObjectConverters.IsNotNull}}" IsReadOnly="True"
+                               FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="12" TextWrapping="NoWrap" />
+                      <TextBlock Text="Select a file to preview it" Classes="dim" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                 IsVisible="{Binding Current, Converter={x:Static ObjectConverters.IsNull}}" />
+                    </Panel>
+                  </Border>
+                </ctl:PreviewSurface>
               </Panel>
-            </Border>
-            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasColourChoices}">
-              <TextBlock Text="Colour" VerticalAlignment="Center" />
-              <ComboBox ItemsSource="{Binding ModelColourChoices}" SelectedItem="{Binding ModelColour}" MinWidth="160"
-                        ToolTip.Tip="This model's colours come from one texture sheet: each colour shows another square of it" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasShapeChoices}">
-              <TextBlock Text="Shape" VerticalAlignment="Center" />
-              <ComboBox ItemsSource="{Binding ModelShapeChoices}" SelectedItem="{Binding ModelShape}" MinWidth="160"
-                        ToolTip.Tip="Other versions of this asset (e.g. open and closed). All of them go to a project together." />
-              <Button Command="{Binding SeparateShapeCommand}" Content="Make it its own asset" FontSize="12"
-                      ToolTip.Tip="Takes the shape shown out of this asset, so it's listed on its own again" />
-            </StackPanel>
-            <Expander IsVisible="{Binding HasColourChoices}" HorizontalAlignment="Stretch">
-              <Expander.Header>
-                <TextBlock Text="Colours to send to a project" />
-              </Expander.Header>
-              <StackPanel Spacing="4">
-                <TextBlock Text="Untick colours you don't want. Unity gets one material per ticked colour (the mesh and texture are shared)." TextWrapping="Wrap" FontSize="11" Classes="dim" />
-                <Button Content="Tick / untick all" Command="{Binding TickAllColoursCommand}" FontSize="12" />
-                <ItemsControl ItemsSource="{Binding ColourPicks}">
-                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate><CheckBox IsChecked="{Binding Ticked}" Content="{Binding Name}" MinWidth="110" /></DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
-            </Expander>
-            <TextBox Text="{Binding PreviewText}" IsVisible="{Binding PreviewText, Converter={x:Static ObjectConverters.IsNotNull}}" IsReadOnly="True"
-                     FontFamily="Cascadia Mono,Consolas,Menlo,monospace" FontSize="12" MaxHeight="300" TextWrapping="NoWrap" />
-            <WrapPanel ItemSpacing="8" LineSpacing="8" IsVisible="{Binding Current, Converter={x:Static ObjectConverters.IsNotNull}}">
-              <Button Command="{Binding PlayAudioCommand}" IsVisible="{Binding IsAudioPreview}" Classes="accent"><TextBlock Text="▶ Play / ■ Stop" /></Button>
-              <Button Command="{Binding LinkVariationsCommand}" IsVisible="{Binding IsModelPreview}"
-                      ToolTip.Tip="Other versions of this model (an open book, a damaged crate...)? Pick them here: they become one library entry with a Shape picker."><TextBlock Text="🔗 Link other variations…" /></Button>
-              <Button Command="{Binding AskDeleteSelectedCommand}" ToolTip.Tip="Move the selected assets (and the textures only they use) to _ToDelete. Put back on the Delete list page undoes it. Keyboard: Delete"><TextBlock Text="🗑 Delete" /></Button>
-              <DropDownButton>
-                <TextBlock Text="📂 Open" />
-                <DropDownButton.Flyout>
-                  <MenuFlyout Placement="BottomEdgeAlignedLeft">
-                    <MenuItem Header="Open in Windows (default app)" Command="{Binding OpenExternallyCommand}" />
-                    <MenuItem Header="Show in folder" Command="{Binding ShowInExplorerCommand}" />
-                  </MenuFlyout>
-                </DropDownButton.Flyout>
-              </DropDownButton>
-            </WrapPanel>
-            <SelectableTextBlock Text="{Binding Details}" TextWrapping="Wrap" />
-            <StackPanel Spacing="6" Margin="0,8,0,0" IsVisible="{Binding Current, Converter={x:Static ObjectConverters.IsNotNull}}">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="Tags" Classes="h" VerticalAlignment="Center" />
-                <Button Padding="8,2" FontSize="12" Content="{Binding SmartTagsButton}" IsVisible="{Binding SmartTagsButton, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                        ToolTip.Tip="Tags Smart Tagging added to this file: see them and remove any that are wrong">
-                  <Button.Flyout>
-                    <Flyout Placement="BottomEdgeAlignedLeft">
-                      <StackPanel Spacing="6" MaxWidth="360">
-                        <TextBlock Text="Added by Smart Tagging" FontWeight="SemiBold" />
-                        <TextBlock Classes="dim" FontSize="12" TextWrapping="Wrap" Text="Remove one that's wrong and it won't be suggested for this file again." />
-                        <ItemsControl ItemsSource="{Binding CurrentSmartTags}">
-                          <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                              <DockPanel Margin="0,1">
-                                <Button DockPanel.Dock="Right" Content="✕" Padding="6,0" Command="{Binding RemoveCommand}" ToolTip.Tip="Remove this tag" />
-                                <TextBlock Text="{Binding Tag}" VerticalAlignment="Center" />
-                              </DockPanel>
-                            </DataTemplate>
-                          </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <Button Content="Remove all smart tags from this file" Command="{Binding RemoveAllSmartTagsHereCommand}" HorizontalAlignment="Left" />
-                      </StackPanel>
-                    </Flyout>
-                  </Button.Flyout>
-                </Button>
-              </StackPanel>
-              <DockPanel>
-                <Button DockPanel.Dock="Right" Content="Save" Command="{Binding SaveTagsCommand}" Classes="accent" Margin="6,0,0,0" ToolTip.Tip="Saves on every selected item" />
-                <TextBox Text="{Binding EditTags}" Watermark="e.g. Vehicle/Car, Season/Christmas" />
-              </DockPanel>
-              <DockPanel IsVisible="{Binding SuggestedTags, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                <Button DockPanel.Dock="Right" Content="Add these" Command="{Binding UseSuggestedTagsCommand}" Margin="6,0,0,0" />
-                <TextBlock Text="{Binding SuggestedTags, StringFormat='Suggested: {0}'}" TextWrapping="Wrap" FontSize="12" Classes="dim" VerticalAlignment="Center" />
-              </DockPanel>
-            </StackPanel>
-            <DockPanel Margin="0,8,0,0" IsVisible="{Binding Current, Converter={x:Static ObjectConverters.IsNotNull}}">
-              <Button DockPanel.Dock="Right" Content="Select with related" Command="{Binding SelectRelatedCommand}" ToolTip.Tip="Selects this asset plus the textures, materials and meshes it needs" />
-              <TextBlock Text="Related" Classes="h" VerticalAlignment="Center" />
-            </DockPanel>
-            <TextBlock Text="{Binding RelatedNotes}" TextWrapping="Wrap" FontSize="12" Classes="dim" />
-            <ItemsControl ItemsSource="{Binding Related}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                  <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,1">
-                    <TextBlock Text="{Binding Icon}" />
-                    <TextBlock Text="{Binding Name}" />
-                    <TextBlock Text="{Binding KindText}" Classes="dim" FontSize="11" VerticalAlignment="Center" />
+            </Panel>
+          </DockPanel>
+
+          <!-- Info, Tags, Related: one scroll area, each section collapses to give the preview more room -->
+          <ScrollViewer IsVisible="{Binding Current, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <StackPanel Spacing="4" Margin="0,0,16,0">
+              <Expander IsExpanded="True" HorizontalAlignment="Stretch">
+                <Expander.Header>
+                  <TextBlock Text="Info" FontWeight="SemiBold" />
+                </Expander.Header>
+                <StackPanel Spacing="8">
+                  <WrapPanel ItemSpacing="8" LineSpacing="8">
+                    <Button Command="{Binding LinkVariationsCommand}" IsVisible="{Binding IsModelPreview}"
+                            ToolTip.Tip="Other versions of this model (an open book, a damaged crate...)? Pick them here: they become one library entry with a Shape picker."><TextBlock Text="🔗 Link other variations…" /></Button>
+                    <Button Command="{Binding AskDeleteSelectedCommand}" ToolTip.Tip="Move the selected assets (and the textures only they use) to _ToDelete. Put back on the Delete list page undoes it. Keyboard: Delete"><TextBlock Text="🗑 Delete" /></Button>
+                    <DropDownButton>
+                      <TextBlock Text="📂 Open" />
+                      <DropDownButton.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                          <MenuItem Header="Open in Windows (default app)" Command="{Binding OpenExternallyCommand}" />
+                          <MenuItem Header="Show in folder" Command="{Binding ShowInExplorerCommand}" />
+                        </MenuFlyout>
+                      </DropDownButton.Flyout>
+                    </DropDownButton>
+                  </WrapPanel>
+                  <SelectableTextBlock Text="{Binding Details}" TextWrapping="Wrap" />
+                  <Expander IsVisible="{Binding HasColourChoices}" HorizontalAlignment="Stretch">
+                    <Expander.Header>
+                      <TextBlock Text="Colours to send to a project" />
+                    </Expander.Header>
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="Untick colours you don't want. Unity gets one material per ticked colour (the mesh and texture are shared)." TextWrapping="Wrap" FontSize="11" Classes="dim" />
+                      <Button Content="Tick / untick all" Command="{Binding TickAllColoursCommand}" FontSize="12" />
+                      <ItemsControl ItemsSource="{Binding ColourPicks}">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate><CheckBox IsChecked="{Binding Ticked}" Content="{Binding Name}" MinWidth="110" /></DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                  </Expander>
+                </StackPanel>
+              </Expander>
+
+              <Expander IsExpanded="True" HorizontalAlignment="Stretch">
+                <Expander.Header>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Text="Tags" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Button Padding="8,2" FontSize="12" Content="{Binding SmartTagsButton}" IsVisible="{Binding SmartTagsButton, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                            ToolTip.Tip="Tags Smart Tagging added to this file: see them and remove any that are wrong">
+                      <Button.Flyout>
+                        <Flyout Placement="BottomEdgeAlignedLeft">
+                          <StackPanel Spacing="6" MaxWidth="360">
+                            <TextBlock Text="Added by Smart Tagging" FontWeight="SemiBold" />
+                            <TextBlock Classes="dim" FontSize="12" TextWrapping="Wrap" Text="Remove one that's wrong and it won't be suggested for this file again." />
+                            <ItemsControl ItemsSource="{Binding CurrentSmartTags}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                  <DockPanel Margin="0,1">
+                                    <Button DockPanel.Dock="Right" Content="✕" Padding="6,0" Command="{Binding RemoveCommand}" ToolTip.Tip="Remove this tag" />
+                                    <TextBlock Text="{Binding Tag}" VerticalAlignment="Center" />
+                                  </DockPanel>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Content="Remove all smart tags from this file" Command="{Binding RemoveAllSmartTagsHereCommand}" HorizontalAlignment="Left" />
+                          </StackPanel>
+                        </Flyout>
+                      </Button.Flyout>
+                    </Button>
                   </StackPanel>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
-        </ScrollViewer>
+                </Expander.Header>
+                <StackPanel Spacing="6">
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Save" Command="{Binding SaveTagsCommand}" Classes="accent" Margin="6,0,0,0" ToolTip.Tip="Saves on every selected item" />
+                    <TextBox Text="{Binding EditTags}" Watermark="e.g. Vehicle/Car, Season/Christmas" />
+                  </DockPanel>
+                  <DockPanel IsVisible="{Binding SuggestedTags, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <Button DockPanel.Dock="Right" Content="Add these" Command="{Binding UseSuggestedTagsCommand}" Margin="6,0,0,0" />
+                    <TextBlock Text="{Binding SuggestedTags, StringFormat='Suggested: {0}'}" TextWrapping="Wrap" FontSize="12" Classes="dim" VerticalAlignment="Center" />
+                  </DockPanel>
+                </StackPanel>
+              </Expander>
+
+              <Expander IsExpanded="True" HorizontalAlignment="Stretch">
+                <Expander.Header>
+                  <TextBlock Text="Related" FontWeight="SemiBold" />
+                </Expander.Header>
+                <StackPanel Spacing="6">
+                  <Button Content="Select with related" Command="{Binding SelectRelatedCommand}" ToolTip.Tip="Selects this asset plus the textures, materials and meshes it needs" />
+                  <TextBlock Text="{Binding RelatedNotes}" TextWrapping="Wrap" FontSize="12" Classes="dim" />
+                  <ItemsControl ItemsSource="{Binding Related}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,1">
+                          <TextBlock Text="{Binding Icon}" />
+                          <TextBlock Text="{Binding Name}" />
+                          <TextBlock Text="{Binding KindText}" Classes="dim" FontSize="11" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Expander>
+            </StackPanel>
+          </ScrollViewer>
+        </ctl:PreviewStack>
       </Border>
     </Grid>
   </DockPanel>

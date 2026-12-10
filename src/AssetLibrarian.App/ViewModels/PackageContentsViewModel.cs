@@ -151,17 +151,6 @@ public partial class PackageContentsViewModel : ObservableObject
         return UnityPackageReader.ExtractManyToTemp(_pkg!, list.GroupBy(i => i.Id).ToDictionary(g => g.Key, g => System.IO.Path.GetExtension(g.First().Path)), _temp, ct);
     }
 
-    /// <summary>Hides the preview so the list gets its room back.</summary>
-    [CommunityToolkit.Mvvm.Input.RelayCommand]
-    private void ClosePreview()
-    {
-        _previewCts?.Cancel();
-        HasPreview = false; ResetPreview();
-        _picking = true;
-        foreach (var s in Sections) s.Selected = null;
-        _picking = false;
-    }
-
     private bool _picking;
     private void OnPicked(PackageSection from, PackageItem? item)
     {
@@ -184,7 +173,7 @@ public partial class PackageContentsViewModel : ObservableObject
         var cts = _previewCts = new CancellationTokenSource();
         ResetPreview();
         HasPreview = true;
-        PreviewInfo = $"{item.Path}\n{item.Kind}, {item.SizeText}";
+        PreviewInfo = $"{item.Path} · {item.Kind}, {item.SizeText}";
         if (_pkg == null) return;
         var ext = System.IO.Path.GetExtension(item.Path);
         try
@@ -205,7 +194,7 @@ public partial class PackageContentsViewModel : ObservableObject
                 if (cts.IsCancellationRequested) return;
                 PreviewText = null;
                 Viewer.Show(m, options); IsModelPreview = true;
-                PreviewInfo += $"\n{m.Triangles:N0} triangles, {m.Meshes.Count} meshes" + (m.Bones > 0 ? ", rigged" : "") + (m.Animations > 0 ? $", {m.Animations} animation(s)" : "");
+                PreviewInfo += $" · {m.Triangles:N0} triangles, {m.Meshes.Count} meshes" + (m.Bones > 0 ? ", rigged" : "") + (m.Animations > 0 ? $", {m.Animations} animation(s)" : "");
             }
             else if (item.Kind == AssetKind.Audio)
             {

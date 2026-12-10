@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:pages="using:AssetLibrarian.App.Views.Pages"
+             xmlns:ctl="using:AssetLibrarian.App.Views.Controls"
              x:Class="AssetLibrarian.App.Views.Pages.ImportReviewView">
   <Panel>
   <DockPanel Margin="20,16,20,12" IsVisible="{Binding !IsBatchOpen}">
@@ -32,7 +33,7 @@
       </DockPanel>
     </Border>
 
-    <Grid ColumnDefinitions="400,12,*,12,380">
+    <Grid ColumnDefinitions="400,12,*,12,460">
       <!-- Left: pack details, licence, choices -->
       <ScrollViewer Grid.Column="0">
         <StackPanel Spacing="8" Margin="0,0,16,0">
@@ -191,52 +192,67 @@
       <!-- Drag to make the preview wider or narrower. -->
       <GridSplitter Grid.Column="3" Background="Transparent" ResizeDirection="Columns" ToolTip.Tip="Drag to resize the preview" />
 
-      <!-- Right: preview -->
-      <DockPanel Grid.Column="4">
-        <TextBlock DockPanel.Dock="Top" Text="Preview" Classes="h" Margin="0,0,0,6" />
-        <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,6,0,0" IsVisible="{Binding IsAudioPreview}">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Command="{Binding PlaySoundCommand}" Classes="accent" MinWidth="90"><TextBlock Text="{Binding PlayText}" /></Button>
-            <TextBlock Text="{Binding SoundFacts}" VerticalAlignment="Center" TextWrapping="Wrap" />
-          </StackPanel>
-        </StackPanel>
-        <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,6,0,0" IsVisible="{Binding VariationOf, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-          <TextBlock Text="{Binding VariationOf}" TextWrapping="Wrap" />
-          <Button Content="Make it a separate model" Command="{Binding SeparateVariationCommand}" />
-        </StackPanel>
-        <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,6,0,0" IsVisible="{Binding CanPickVariants}">
-          <TextBlock Text="Variations of this model" Classes="h" />
-          <TextBlock Text="{Binding VariantsText}" Classes="dim" TextWrapping="Wrap" FontSize="12" />
-          <Border Classes="card" Padding="4" MaxHeight="180">
-            <ScrollViewer>
-              <ItemsControl ItemsSource="{Binding VariantPicks}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate>
-                    <Grid ColumnDefinitions="30,*,Auto">
-                      <CheckBox Grid.Column="0" IsChecked="{Binding Ticked}" />
-                      <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                      <TextBlock Grid.Column="2" Text="{Binding Hint}" Classes="dim" FontSize="11" VerticalAlignment="Center" Margin="6,0,0,0" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-          </Border>
-        </StackPanel>
-        <Border Classes="card">
-          <Panel>
-            <pages:PackageContentsView DataContext="{Binding PackageContents}" IsVisible="{Binding $parent[UserControl].DataContext.PackageContents, Converter={x:Static ObjectConverters.IsNotNull}}" ZIndex="1" />
-            <TextBlock Text="Click a file to preview it." Classes="dim" IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNull}}" />
-            <Image Source="{Binding PreviewImage}" Stretch="Uniform" VerticalAlignment="Top" IsVisible="{Binding !IsModelPreview}" />
-            <ScrollViewer IsVisible="{Binding IsModelPreview}">
-              <pages:ModelPreviewView DataContext="{Binding Viewer}" VerticalAlignment="Top" Margin="0,0,16,0" />
-            </ScrollViewer>
-            <ScrollViewer IsVisible="{Binding PreviewText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-              <SelectableTextBlock Text="{Binding PreviewText}" TextWrapping="Wrap" FontSize="12" Margin="0,0,16,0" />
-            </ScrollViewer>
-          </Panel>
-        </Border>
-      </DockPanel>
+      <!-- Right: preview. Same layout as the Library's: title, asset picker (packages and archives), the preview, then
+           details. The picker and the details scroll on their own so the preview stays in view. -->
+      <Border Grid.Column="4" Classes="card">
+        <ctl:PreviewStack Spacing="10">
+          <TextBlock Text="Preview" Classes="h" />
+          <pages:PackageContentsView DataContext="{Binding PackageContents}" IsVisible="{Binding $parent[UserControl].DataContext.PackageContents, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <DockPanel ctl:PreviewStack.Grows="True">
+            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" Margin="0,6,0,0" IsVisible="{Binding IsAudioPreview}">
+              <Button Command="{Binding PlaySoundCommand}" Classes="accent" MinWidth="90"><TextBlock Text="{Binding PlayText}" /></Button>
+              <TextBlock Text="{Binding SoundFacts}" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </StackPanel>
+            <Panel>
+              <pages:PackagePreviewView DataContext="{Binding PackageContents}" IsVisible="{Binding $parent[UserControl].DataContext.PackageContents, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              <Panel IsVisible="{Binding PackageContents, Converter={x:Static ObjectConverters.IsNull}}">
+                <pages:ModelPreviewView DataContext="{Binding Viewer}" IsVisible="{Binding IsActive}" />
+                <ctl:PreviewSurface MinHeight="140" IsVisible="{Binding !IsModelPreview}">
+                  <Border Classes="well" ClipToBounds="True">
+                    <Panel>
+                      <Image Source="{Binding PreviewImage}" Stretch="Uniform" />
+                      <ScrollViewer IsVisible="{Binding PreviewText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                        <SelectableTextBlock Text="{Binding PreviewText}" TextWrapping="Wrap" FontSize="12" Margin="8,6,16,6" />
+                      </ScrollViewer>
+                      <TextBlock Text="Click a file to preview it" Classes="dim" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                 IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNull}}" />
+                    </Panel>
+                  </Border>
+                </ctl:PreviewSurface>
+              </Panel>
+            </Panel>
+          </DockPanel>
+          <ScrollViewer>
+            <ScrollViewer.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                <Binding Path="CanPickVariants" />
+                <Binding Path="VariationOf" Converter="{x:Static StringConverters.IsNotNullOrEmpty}" />
+              </MultiBinding>
+            </ScrollViewer.IsVisible>
+            <StackPanel Spacing="6" Margin="0,0,16,0">
+              <StackPanel Spacing="6" IsVisible="{Binding VariationOf, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding VariationOf}" TextWrapping="Wrap" />
+                <Button Content="Make it a separate model" Command="{Binding SeparateVariationCommand}" />
+              </StackPanel>
+              <StackPanel Spacing="6" IsVisible="{Binding CanPickVariants}">
+                <TextBlock Text="Variations of this model" Classes="h" />
+                <TextBlock Text="{Binding VariantsText}" Classes="dim" TextWrapping="Wrap" FontSize="12" />
+                <ItemsControl ItemsSource="{Binding VariantPicks}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Grid ColumnDefinitions="30,*,Auto">
+                        <CheckBox Grid.Column="0" IsChecked="{Binding Ticked}" />
+                        <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="2" Text="{Binding Hint}" Classes="dim" FontSize="11" VerticalAlignment="Center" Margin="6,0,0,0" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </ctl:PreviewStack>
+      </Border>
     </Grid>
   </DockPanel>
   <!-- Batch: copy this pack's settings to other packs, confirm licences, import them all -->

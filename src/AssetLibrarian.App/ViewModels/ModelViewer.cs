@@ -18,7 +18,7 @@ public sealed record TextureOption(string Name, Func<Pixels?> Load);
 public partial class ModelViewer : ObservableObject, IModelPreviewTarget
 {
     public const string AutoTexture = "As the model sets it";
-    public const int Size = 420;
+    private int _width = 480, _height = 300;
 
     private PreviewModel? _model;
     private PreviewModel? _shown;
@@ -152,10 +152,25 @@ public partial class ModelViewer : ObservableObject, IModelPreviewTarget
         Render();
     }
 
+    /// <summary>
+    /// Picture size for the space the preview has on screen (in device pixels), so it fills the panel at its shape
+    /// (landscape in a side panel) instead of a fixed square. Very large areas render smaller and are scaled up.
+    /// </summary>
+    public void SetViewSize(double width, double height, double scale = 1)
+    {
+        var (w, h) = PreviewSizing.RenderSize(width, height, scale);
+        if (Math.Abs(w - _width) < 4 && Math.Abs(h - _height) < 4) return;
+        _width = w; _height = h;
+        Render();
+    }
+
+    public int RenderWidth => _width;
+    public int RenderHeight => _height;
+
     public void Render()
     {
         if (_shown == null) return;
-        Image = BitmapHelper.ToBitmap(ModelPreview.Render(_shown, Size, Size, _camera.Yaw, _camera.Pitch, _camera.Zoom, 0xFF22262C, _camera.PanX, _camera.PanY));
+        Image = BitmapHelper.ToBitmap(ModelPreview.Render(_shown, _width, _height, _camera.Yaw, _camera.Pitch, _camera.Zoom, 0xFF22262C, _camera.PanX, _camera.PanY));
     }
 
     bool IModelPreviewTarget.CanInteract => IsActive && _shown != null;

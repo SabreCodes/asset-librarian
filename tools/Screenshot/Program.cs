@@ -178,9 +178,12 @@ var outDir = args[1];
 var search = args.Length > 2 ? args[2] : "";
 
 var vm = new MainViewModel();
-var w = new MainWindow { DataContext = vm, Width = 1500, Height = 900 };
+// SHOT_SIZE=1920x1040 renders at another window size (default 1500x900).
+var size = (Environment.GetEnvironmentVariable("SHOT_SIZE") ?? "1500x900").Split('x');
+var w = new MainWindow { DataContext = vm, Width = double.Parse(size[0]), Height = double.Parse(size[1]) };
 w.Show();
 vm.OpenLibrary(lib);
+if (vm.Assets.Count == 0) { vm.ScanCommand.Execute(null); Pump(4000); }
 vm.SearchText = search;
 Pump(500);
 Save(w, Path.Combine(outDir, "main.png"));
@@ -204,6 +207,19 @@ if (archive != null)
     w.SelectAssets(new HashSet<string> { archive.Record.Id }, false);
     Pump(2500);
     Save(w, Path.Combine(outDir, "archive.png"));
+    // Pick a model inside the archive: the preview shows under the asset picker, which keeps its own scroll.
+    var pc = vm.PackageContents;
+    var first = pc?.Sections.FirstOrDefault()?.Items.FirstOrDefault();
+    if (pc != null && first != null)
+    {
+        pc.Sections[0].Selected = first;
+        Pump(4000);
+        Save(w, Path.Combine(outDir, "archive-model.png"));
+        // Collapse every section (asset picker, Info, Tags, Related): the preview takes the room.
+        foreach (var ex in Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<Avalonia.Controls.Expander>().ToList()) ex.IsExpanded = false;
+        Pump(1500);
+        Save(w, Path.Combine(outDir, "archive-collapsed.png"));
+    }
 }
 vm.ShowTiles = true;
 vm.SearchText = "";
