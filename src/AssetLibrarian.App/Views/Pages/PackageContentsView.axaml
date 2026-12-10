@@ -1,16 +1,15 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:pages="using:AssetLibrarian.App.Views.Pages"
              x:Class="AssetLibrarian.App.Views.Pages.PackageContentsView">
-  <!-- What's inside a .unitypackage or archive: type sections, search, and a preview of the clicked file. -->
-  <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="6">
-    <TextBlock Grid.Row="0" Text="{Binding Summary}" TextWrapping="Wrap" FontWeight="SemiBold" />
-    <DockPanel Grid.Row="1">
+  <!-- The asset picker for a .unitypackage or archive: summary, search and the type sections (Models, Prefabs, Textures...).
+       It scrolls on its own, so the preview under it stays in view. The clicked file shows in PackagePreviewView. -->
+  <DockPanel>
+    <TextBlock DockPanel.Dock="Top" Text="{Binding Summary}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="0,0,0,6" />
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
       <ComboBox DockPanel.Dock="Right" ItemsSource="{Binding SortChoices}" SelectedItem="{Binding SortBy}" MinWidth="150" Margin="6,0,0,0" ToolTip.Tip="Sort by" />
       <TextBox Text="{Binding Search}" Watermark="Search inside (name or folder)" />
     </DockPanel>
-    <!-- The list always keeps room (MinHeight), so the type sections stay reachable while a preview is open. -->
-    <ScrollViewer Grid.Row="2" MinHeight="220">
+    <ScrollViewer>
       <ItemsControl ItemsSource="{Binding Sections}" Margin="0,0,16,0">
         <ItemsControl.ItemTemplate>
           <DataTemplate>
@@ -36,25 +35,5 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
     </ScrollViewer>
-    <Border Grid.Row="3" Classes="card" Padding="8" IsVisible="{Binding HasPreview}">
-      <DockPanel>
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-          <Button DockPanel.Dock="Right" Content="✕" Command="{Binding ClosePreviewCommand}" Padding="8,2"
-                  ToolTip.Tip="Close the preview and give the list its room back" />
-          <TextBlock Text="Preview" FontWeight="SemiBold" VerticalAlignment="Center" />
-        </DockPanel>
-        <ScrollViewer MaxHeight="300">
-          <StackPanel Spacing="6" Margin="0,0,16,0">
-            <pages:ModelPreviewView DataContext="{Binding Viewer}" IsVisible="{Binding IsActive}" ImageHeight="160" />
-            <Image Source="{Binding PreviewImage}" Stretch="Uniform" MaxHeight="210"
-                   IsVisible="{Binding PreviewImage, Converter={x:Static ObjectConverters.IsNotNull}}" />
-            <Button Command="{Binding PlaySoundCommand}" Classes="accent" MinWidth="90" IsVisible="{Binding IsAudioPreview}"><TextBlock Text="{Binding PlayText}" /></Button>
-            <SelectableTextBlock Text="{Binding PreviewText}" TextWrapping="Wrap" FontSize="12" MaxHeight="200"
-                                 IsVisible="{Binding PreviewText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-            <TextBlock Text="{Binding PreviewInfo}" FontSize="11" Classes="dim" TextWrapping="Wrap" />
-          </StackPanel>
-        </ScrollViewer>
-      </DockPanel>
-    </Border>
-  </Grid>
+  </DockPanel>
 </UserControl>

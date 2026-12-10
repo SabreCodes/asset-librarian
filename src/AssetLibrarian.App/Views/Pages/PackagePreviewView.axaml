@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:pages="using:AssetLibrarian.App.Views.Pages"
+             xmlns:ctl="using:AssetLibrarian.App.Views.Controls"
+             x:Class="AssetLibrarian.App.Views.Pages.PackagePreviewView">
+  <!-- The preview of the file picked in a package's asset picker (DataContext: PackageContentsViewModel). Same look as
+       every other preview: a landscape picture that fills the room it's given, the pickers, then a line about the file. -->
+  <DockPanel>
+    <TextBlock DockPanel.Dock="Bottom" Text="{Binding PreviewInfo}" FontSize="11" Classes="dim" TextWrapping="Wrap" Margin="0,6,0,0"
+               IsVisible="{Binding HasPreview}" />
+    <Button DockPanel.Dock="Bottom" Command="{Binding PlaySoundCommand}" Classes="accent" MinWidth="90" Margin="0,6,0,0" IsVisible="{Binding IsAudioPreview}">
+      <TextBlock Text="{Binding PlayText}" />
+    </Button>
+    <Panel>
+      <pages:ModelPreviewView DataContext="{Binding Viewer}" IsVisible="{Binding IsActive}" />
+      <ctl:PreviewSurface MinHeight="140" IsVisible="{Binding !IsModelPreview}">
+        <Border Classes="well" ClipToBounds="True">
+          <Panel>
+            <Image Source="{Binding PreviewImage}" Stretch="Uniform" />
+            <ScrollViewer IsVisible="{Binding PreviewText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+              <SelectableTextBlock Text="{Binding PreviewText}" TextWrapping="Wrap" FontSize="12" Margin="8,6,16,6" />
+            </ScrollViewer>
+            <TextBlock Text="Pick a file above to preview it" Classes="dim" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       IsVisible="{Binding !HasPreview}" />
+          </Panel>
+        </Border>
+      </ctl:PreviewSurface>
+    </Panel>
+  </DockPanel>
+</UserControl>

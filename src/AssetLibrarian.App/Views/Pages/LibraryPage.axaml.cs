@@ -67,7 +67,7 @@ public partial class LibraryPage : UserControl
             new("🔗 Select with related", () => vm.SelectRelatedCommand.Execute(null)),
             item.Record.Kind == AssetLibrarian.Core.Model.AssetKind.Model && single
                 ? new MenuEntry("🧩 Link other variations…", () => vm.LinkVariationsCommand.Execute(null)) : null,
-            new("🏷 Edit tags" + many, () => { TagsBox.Focus(); TagsBox.SelectAll(); }),
+            new("🏷 Edit tags" + many, () => { TagsSection.IsExpanded = true; TagsBox.Focus(); TagsBox.SelectAll(); }),
             null,
             new("Copy name" + (n > 1 ? "s" : ""), () => _ = vm.CopySelection(false)),
             new("Copy path" + (n > 1 ? "s" : ""), () => _ = vm.CopySelection(true)),
