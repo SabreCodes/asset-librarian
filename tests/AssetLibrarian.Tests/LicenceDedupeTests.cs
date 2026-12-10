@@ -70,7 +70,7 @@ public class LicenceDedupeTests : IDisposable
     {
         var old = OldText("POLYGON Farm", "2026-11-01");
         Assert.Contains("on 2026-11-01 because \"POLYGON Farm\"", old);
-        WriteLicence("Synty EULA licence.txt", old.Replace("\n", "\r\n"));
+        WriteLicence("Synty EULA licence.txt", old.Replace("\r\n", "\n").Replace("\n", "\r\n")); // Windows line endings, whatever this machine uses
         var path = LicenceStore.Store(_paths, Encoding.UTF8.GetBytes(LicenceStore.BuildText("Synty EULA", "Synty", null, "Town", DateTime.Now)), "Synty EULA licence.txt");
         Assert.Equal("_Licenses/Synty EULA licence.txt", path);
         Assert.Single(Directory.GetFiles(LicDir));
