@@ -280,7 +280,7 @@
               </StackPanel>
               <DockPanel>
                 <Button DockPanel.Dock="Right" Content="Save" Command="{Binding SaveTagsCommand}" Classes="accent" Margin="6,0,0,0" ToolTip.Tip="Saves on every selected item" />
-                <TextBox Text="{Binding EditTags}" Watermark="e.g. Vehicle/Car, Season/Christmas" />
+                <TextBox x:Name="TagsBox" Text="{Binding EditTags}" Watermark="e.g. Vehicle/Car, Season/Christmas" />
               </DockPanel>
               <DockPanel IsVisible="{Binding SuggestedTags, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                 <Button DockPanel.Dock="Right" Content="Add these" Command="{Binding UseSuggestedTagsCommand}" Margin="6,0,0,0" />

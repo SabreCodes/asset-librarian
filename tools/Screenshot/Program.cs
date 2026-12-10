@@ -154,6 +154,63 @@ if (args[0] == "batch")
     return 0;
 }
 
+// "menus <library> <outDir>": right-click a pack card, then a Library row, and list (and capture) each menu.
+if (args[0] == "menus")
+{
+    var kvm = new MainViewModel();
+    var kw = new MainWindow { DataContext = kvm, Width = 1500, Height = 900 };
+    kw.Show();
+    kvm.OpenLibrary(args[1]);
+    Pump(500);
+    void RightClickOn(Avalonia.Controls.Control c, string shot)
+    {
+        var at = c.TranslatePoint(new Point(30, 12), kw) ?? new Point();
+        kw.MouseDown(at, Avalonia.Input.MouseButton.Right);
+        kw.MouseUp(at, Avalonia.Input.MouseButton.Right);
+        Pump(800);
+        var menu = AssetLibrarian.App.Views.RightClick.LastMenu;
+        Console.WriteLine($"{shot}: open={menu?.IsOpen}");
+        foreach (var x in menu?.Items.ToList() ?? new List<object?>())
+            Console.WriteLine("   " + (x is Avalonia.Controls.MenuItem mi ? $"{mi.Header}{(mi.IsEnabled ? "" : " (off)")}{(mi.ItemCount > 0 ? " ▸ " + string.Join(", ", mi.Items.OfType<Avalonia.Controls.MenuItem>().Select(k => k.Header)) : "")}" : "----"));
+        Save(kw, Path.Combine(args[2], shot + ".png"));
+        menu?.Hide();
+        Pump(200);
+    }
+    kw.Navigate("packs");
+    Pump(1500);
+    var card = kw.GetVisualDescendants().OfType<Avalonia.Controls.Button>().First(b => b.Classes.Contains("packcard"));
+    RightClickOn(card, "menu-pack");
+    kw.Navigate("library");
+    Pump(800);
+    var row = kw.GetVisualDescendants().OfType<Avalonia.Controls.ListBox>().First(l => l.Name == "AssetList")
+        .GetVisualDescendants().OfType<Avalonia.Controls.ListBoxItem>().First();
+    Console.WriteLine("row: " + (row.DataContext as AssetItem)?.Record.Name + " bounds " + row.Bounds);
+    RightClickOn(row, "menu-library");
+    Console.WriteLine("selected after right-click: " + string.Join(", ", kvm.Selection.Select(a => a.Record.Name)));
+    return 0;
+}
+
+// "blend <analysis.json> <outDir>": the .blend check screen from a saved Blender analysis (no Blender needed).
+if (args[0] == "blend")
+{
+    var bvm = new MainViewModel();
+    var bw = new MainWindow { DataContext = bvm, Width = 1500, Height = 900 };
+    bw.Show();
+    var an = AssetLibrarian.Core.Blender.BlendPack.Load(File.ReadAllText(args[1]));
+    an.Folder = Path.GetDirectoryName(Path.GetFullPath(args[1]))!;
+    var review = new BlendReviewViewModel("Example.blend", an);
+    _ = bw.ShowBlendReview(review);
+    Pump(1500);
+    Console.WriteLine("cards: " + string.Join(", ", review.Groups.Select(g => g.Group.Name + (g.MergeInto != null ? " -> " + g.MergeInto : ""))));
+    Console.WriteLine(review.MergeAllText + " visible=" + review.HasSuggestedMerges);
+    Save(bw, Path.Combine(args[2], "blend-1-suggested.png"));
+    review.MergeAllSuggestedCommand.Execute(null);
+    Pump(800);
+    Console.WriteLine("after merge all: " + string.Join(", ", review.Groups.Select(g => $"{g.Group.Name} ({g.Group.Parts.Count})")));
+    Save(bw, Path.Combine(args[2], "blend-2-merged.png"));
+    return 0;
+}
+
 // "askscan <library> <outDir>": an unscanned library and the import button: the "scan first" pop-up.
 if (args[0] == "askscan")
 {

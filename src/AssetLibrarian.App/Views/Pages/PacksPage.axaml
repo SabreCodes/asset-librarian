@@ -40,13 +40,7 @@
             <DataTemplate>
               <Button Classes="packcard" Width="230" Padding="0" HorizontalContentAlignment="Stretch"
                       Command="{Binding $parent[UserControl].DataContext.OpenPackCommand}" CommandParameter="{Binding}"
-                      ToolTip.Tip="Show this pack's assets in Library. Right-click to delete the pack.">
-                <Button.ContextMenu>
-                  <ContextMenu>
-                    <MenuItem Header="Open in Library" Command="{Binding OpenCommand}" />
-                    <MenuItem Header="🗑 Delete pack…" Command="{Binding DeleteCommand}" />
-                  </ContextMenu>
-                </Button.ContextMenu>
+                      ToolTip.Tip="Show this pack's assets in Library. Right-click for more: show in folder, edit details, delete.">
                 <StackPanel>
                   <Border Classes="well" Height="150" CornerRadius="6,6,0,0">
                     <Panel>
