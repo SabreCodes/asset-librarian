@@ -103,6 +103,7 @@ if (args[0] == "smarttags")
         Pump(600);
         var part = stv.Rows.FirstOrDefault(r => r.Include == null);
         foreach (var cb in tw.GetVisualDescendants().OfType<Avalonia.Controls.ComboBox>().Where(c => c.IsEffectivelyVisible)) Console.WriteLine($"  combo sel={cb.SelectedItem} idx={cb.SelectedIndex} n={cb.ItemCount}");
+        Console.WriteLine("added tag in By tag: " + string.Join(", ", stv.Rows.Where(r => r.Tag.StartsWith("Mine")).Select(r => $"{r.Tag} {r.Files} {r.Why}")));
         Console.WriteLine($"by tag: {stv.Rows.Count} tags, A to Z first: {stv.Rows.FirstOrDefault()?.Tag}; part-ticked: {part?.Tag}");
         Save(tw, Path.Combine(args[2], "2c-by-tag.png"));
         stv.View = "By file";

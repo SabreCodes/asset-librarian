@@ -179,13 +179,12 @@ public partial class SmartTagRow : ObservableObject
         Tag = tag; Picks = picks;
         foreach (var p in picks) p.Row = this;
         _ticked = picks.Count(p => p.Include);
-        Files = $"{picks.Count:N0} file(s)";
         Why = "From " + string.Join(", ", picks.GroupBy(i => i.Suggestion.Why).OrderByDescending(g => g.Count()).Take(3).Select(g => g.Key));
         Examples = string.Join(",  ", picks.Take(4).Select(i => i.Suggestion.Asset.Name)) + (picks.Count > 4 ? ",  ..." : "");
     }
     public string Tag { get; }
     public List<SmartPick> Picks { get; }
-    public string Files { get; }
+    public string Files => $"{Picks.Count:N0} file(s)";
     public string Why { get; }
     public string Examples { get; }
     private int _ticked;
@@ -307,6 +306,8 @@ public partial class SmartTagsViewModel : DialogBase
     /// <summary>By file: file rows, each followed by its tags and an add box while it's open.</summary>
     public ObservableCollection<object> FileRows { get; } = new();
     private readonly List<SmartTagRow> _tagRows;
+    /// <summary>By tag rows for tags typed in (kept apart from the smart ones, so their "why" stays right).</summary>
+    private readonly Dictionary<string, SmartTagRow> _addedRows = new(StringComparer.OrdinalIgnoreCase);
     public ObservableCollection<SmartTagRow> Rows { get; } = new();
     public const int MaxFiles = 20000;
     [ObservableProperty] private string _shownText = "";
@@ -374,8 +375,15 @@ public partial class SmartTagsViewModel : DialogBase
             f.Picks.Add(p);
             f.Delta(1);
             if (at >= 0) FileRows.Insert(at++, p);
+            // Show it in By tag too, so it can be unticked there.
+            var old = _addedRows.GetValueOrDefault(tag);
+            if (old != null) _tagRows.Remove(old);
+            var tagRow = new SmartTagRow(tag, (old?.Picks ?? new()).Append(p).ToList());
+            _addedRows[tag] = tagRow;
+            _tagRows.Add(tagRow);
         }
         row.Text = "";
+        FillTags();
     }
 
     [RelayCommand] private void TickAll() { foreach (var f in _files) f.Include = true; RefreshTagTicks(); }
