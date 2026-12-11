@@ -23,6 +23,54 @@ public sealed partial class RelationFinder
     private readonly Dictionary<string, List<AssetRecord>> _referrers = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<AssetRecord>> _byPack = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, List<AssetRecord>> _byName = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>A pack's loose files, or the entries of one package in it: what <see cref="Same"/> lets a file relate to.</summary>
+    private readonly Dictionary<string, Scope> _byScope = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The files one file can relate to by name, sorted out once: a big library asks for every model's relations when it
+    /// opens, and looking through the whole pack for each one (thousands of models times thousands of files) took seconds.
+    /// </summary>
+    private sealed class Scope
+    {
+        public readonly List<AssetRecord> All = new();
+        private readonly Lazy<Index> _index;
+        public Scope() => _index = new Lazy<Index>(() => new Index(All));
+        public Index Get => _index.Value;
+
+        public sealed class Index
+        {
+            public readonly List<AssetRecord> Textures, Animations, Documents;
+            /// <summary>Textures by file name: the first one in the pack wins, as before.</summary>
+            public readonly Dictionary<string, AssetRecord> TextureByName = new(StringComparer.OrdinalIgnoreCase);
+            /// <summary>Textures and materials sorted by name without extension, to find "Model..." ones by prefix.</summary>
+            public readonly (string Stem, int Order, AssetRecord R)[] ByStem;
+
+            public Index(List<AssetRecord> all)
+            {
+                Textures = all.Where(p => p.Kind == AssetKind.Texture).ToList();
+                Animations = all.Where(p => p.Kind == AssetKind.Animation).ToList();
+                Documents = all.Where(p => p.Kind == AssetKind.Document).ToList();
+                foreach (var t in Textures) TextureByName.TryAdd(t.Name, t);
+                ByStem = all.Select((p, i) => (p, i)).Where(x => x.p.Kind is AssetKind.Texture or AssetKind.Material)
+                    .Select(x => (Stem(x.p.Name), x.i, x.p)).OrderBy(x => x.Item1, StringComparer.OrdinalIgnoreCase).ToArray();
+            }
+
+            /// <summary>Textures and materials whose name (without extension) starts with <paramref name="prefix"/>, in pack order.</summary>
+            public IEnumerable<AssetRecord> StemStartsWith(string prefix)
+            {
+                int lo = 0, hi = ByStem.Length;
+                while (lo < hi)
+                {
+                    int mid = (lo + hi) / 2;
+                    if (string.Compare(ByStem[mid].Stem, prefix, StringComparison.OrdinalIgnoreCase) < 0) lo = mid + 1; else hi = mid;
+                }
+                var found = new List<(int Order, AssetRecord R)>();
+                for (int i = lo; i < ByStem.Length && ByStem[i].Stem.StartsWith(prefix, StringComparison.OrdinalIgnoreCase); i++)
+                    found.Add((ByStem[i].Order, ByStem[i].R));
+                return found.OrderBy(x => x.Order).Select(x => x.R);
+            }
+        }
+    }
 
     public RelationFinder(Catalogue cat)
     {
@@ -31,6 +79,8 @@ public sealed partial class RelationFinder
         {
             (_byPack.TryGetValue(a.PackKey, out var l) ? l : _byPack[a.PackKey] = new()).Add(a);
             (_byName.TryGetValue(a.Name, out var n) ? n : _byName[a.Name] = new()).Add(a);
+            var scope = ScopeKey(a);
+            (_byScope.TryGetValue(scope, out var sc) ? sc : _byScope[scope] = new()).All.Add(a);
             if (a.UnityGuid == null) continue;
             (_byPackageGuid.TryGetValue(a.Path, out var d) ? d : _byPackageGuid[a.Path] = new(StringComparer.OrdinalIgnoreCase))[a.UnityGuid] = a;
             if (a.DependsOnGuids != null)
@@ -97,6 +147,8 @@ public sealed partial class RelationFinder
     {
         var set = new RelatedSet();
         var packAssets = _byPack.GetValueOrDefault(asset.PackKey) ?? new();
+        // Only these can pass Same(asset, p): looking through them rather than the whole pack keeps big packs quick.
+        var scope = (_byScope.GetValueOrDefault(ScopeKey(asset)) ?? new Scope()).Get;
         var stem = Stem(asset.Name);
 
         if (asset.Kind is AssetKind.Model or AssetKind.Animation)
@@ -106,8 +158,8 @@ public sealed partial class RelationFinder
             {
                 foreach (var refName in asset.ReferencedFiles)
                 {
-                    var match = packAssets.FirstOrDefault(p => Same(asset, p) && p.Kind == AssetKind.Texture && p.Name.Equals(refName, StringComparison.OrdinalIgnoreCase))
-                                ?? packAssets.Where(p => Same(asset, p) && p.Kind == AssetKind.Texture && EndsWithName(refName, p.Name)).MaxBy(p => p.Name.Length)
+                    var match = scope.TextureByName.GetValueOrDefault(refName)
+                                ?? scope.Textures.Where(p => EndsWithName(refName, p.Name)).MaxBy(p => p.Name.Length)
                                 ?? _byName.GetValueOrDefault(refName)?.FirstOrDefault(p => !p.IsInContainer);
                     if (match != null && !set.Required.Contains(match)) set.Required.Add(match);
                 }
@@ -115,16 +167,13 @@ public sealed partial class RelationFinder
             }
 
             // 2. Naming conventions: Model_Albedo.png, Model_Normal.png, Model.mtl, Model.mat
-            foreach (var p in packAssets.Where(p => Same(asset, p) && p != asset))
-            {
-                if (p.Kind is AssetKind.Texture or AssetKind.Material && Stem(p.Name).StartsWith(stem, StringComparison.OrdinalIgnoreCase) && !set.Required.Contains(p))
-                    set.Required.Add(p);
-            }
+            foreach (var p in scope.StemStartsWith(stem))
+                if (p != asset && !set.Required.Contains(p)) set.Required.Add(p);
 
             // 3. Small packs with a shared texture atlas (Synty-style): if nothing matched, offer the pack's textures.
             if (set.Required.Count == 0)
             {
-                var textures = packAssets.Where(p => Same(asset, p) && p.Kind == AssetKind.Texture).ToList();
+                var textures = scope.Textures;
                 if (textures.Count is > 0 and <= 6)
                 {
                     set.Required.AddRange(textures);
@@ -137,7 +186,7 @@ public sealed partial class RelationFinder
             // Animations: Unity's Model@Clip convention, then clips in the same pack's animation folders.
             if (asset.Kind == AssetKind.Model)
             {
-                foreach (var p in packAssets.Where(p => Same(asset, p) && p.Kind == AssetKind.Animation))
+                foreach (var p in scope.Animations)
                 {
                     if (p.Name.StartsWith(stem + "@", StringComparison.OrdinalIgnoreCase)) set.Required.Add(p);
                     else set.Suggested.Add(p);
@@ -150,7 +199,7 @@ public sealed partial class RelationFinder
             }
 
             // Material lists Synty ships as text files.
-            foreach (var p in packAssets.Where(p => Same(asset, p) && p.Kind == AssetKind.Document && p.Name.Contains("Material", StringComparison.OrdinalIgnoreCase)))
+            foreach (var p in scope.Documents.Where(p => p.Name.Contains("Material", StringComparison.OrdinalIgnoreCase)))
                 set.Suggested.Add(p);
         }
         else if (asset.Kind == AssetKind.Material && asset.ReferencedFiles != null)
@@ -160,8 +209,8 @@ public sealed partial class RelationFinder
             {
                 var refName = raw.StartsWith("map_", StringComparison.OrdinalIgnoreCase) || raw.StartsWith("bump ", StringComparison.OrdinalIgnoreCase) || raw.StartsWith("norm ", StringComparison.OrdinalIgnoreCase)
                     ? raw[(raw.IndexOf(' ') + 1)..].Trim() : raw;
-                var match = packAssets.FirstOrDefault(p => Same(asset, p) && p.Kind == AssetKind.Texture && p.Name.Equals(refName, StringComparison.OrdinalIgnoreCase))
-                            ?? packAssets.Where(p => Same(asset, p) && p.Kind == AssetKind.Texture && EndsWithName(refName, p.Name)).MaxBy(p => p.Name.Length)
+                var match = scope.TextureByName.GetValueOrDefault(refName)
+                            ?? scope.Textures.Where(p => EndsWithName(refName, p.Name)).MaxBy(p => p.Name.Length)
                             ?? _byName.GetValueOrDefault(refName)?.FirstOrDefault(p => !p.IsInContainer);
                 if (match != null && !set.Required.Contains(match)) set.Required.Add(match);
             }
@@ -170,7 +219,7 @@ public sealed partial class RelationFinder
         {
             // Other maps of the same material: X_Albedo with X_Normal, X_Metallic...
             var baseName = MapSuffix().Replace(stem, "");
-            foreach (var p in packAssets.Where(p => p != asset && Same(asset, p) && p.Kind == AssetKind.Texture
+            foreach (var p in scope.Textures.Where(p => p != asset
                                                     && MapSuffix().Replace(Stem(p.Name), "").Equals(baseName, StringComparison.OrdinalIgnoreCase)))
                 set.Required.Add(p);
             foreach (var m in packAssets.Where(p => p.Kind == AssetKind.Model && p.ReferencedFiles?.Any(r => EndsWithName(r, asset.Name)) == true))
@@ -186,6 +235,10 @@ public sealed partial class RelationFinder
         }
         return set;
     }
+
+    /// <summary>The pack (any case, as packs are matched) plus, for a file inside a package, that package's exact path:
+    /// exactly the files <see cref="Same"/> accepts.</summary>
+    private static string ScopeKey(AssetRecord a) => a.PackKey.ToUpperInvariant() + "\n" + (a.IsInContainer ? a.Path : "");
 
     /// <summary>Loose files relate to loose files; entries in a zip relate to entries in the same zip.</summary>
     private static bool Same(AssetRecord asset, AssetRecord p) => asset.IsInContainer ? p.Path == asset.Path && p.IsInContainer : !p.IsInContainer;

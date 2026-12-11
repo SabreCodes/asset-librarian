@@ -69,13 +69,15 @@ public partial class MainViewModel
     }
 
     /// <summary>Projects page: shows the linked asset in Library, switching to the library it came from.</summary>
-    public void ShowLinkInLibrary(LinkItem link)
+    public async Task ShowLinkInLibrary(LinkItem link)
     {
         var root = link.Link.Library;
         var choice = LibraryChoices.FirstOrDefault(c => c.Entry != null && AppSettings.SamePath(c.Entry.Root, root));
         if (choice == null) { Status = $"{link.Name} comes from a library that isn't in your list any more ({root})."; return; }
         // Show that library on its own: in "all libraries", two libraries can hold an asset with the same id.
-        if (SelectedLibrary != choice) SelectedLibrary = choice;
+        // It opens in the background, so the file is picked once it's open.
+        if (Paths == null || !AppSettings.SamePath(Paths.Root, root))
+            if (!await OpenLibraryAsync(choice.Entry!.Root)) return;
         var view = _views.FirstOrDefault(v => AppSettings.SamePath(v.Paths.Root, root));
         if (view?.Catalogue?.Assets.Any(a => a.Id == link.Link.AssetId) != true)
         {

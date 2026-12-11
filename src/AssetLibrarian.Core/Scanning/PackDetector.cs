@@ -100,7 +100,8 @@ public static partial class PackDetector
             var s = key.Split('/');
             return s.Length == 3 && Domains.Contains(s[0], StringComparer.OrdinalIgnoreCase);
         }
-        var folderKeys = assets.Select(a => a.PackKey).Where(IsFolderKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var folderKeys = assets.Select(a => a.PackKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        folderKeys.RemoveWhere(k => !IsFolderKey(k));
         if (folderKeys.Count == 0) return;
 
         // 1. What the import review recorded: every file of one import belongs with that import's pack folder.
@@ -119,17 +120,26 @@ public static partial class PackDetector
             .ToDictionary(g => g.Key, g => g.ToList());
         var byNameAnyVendor = folderKeys.GroupBy(k => JoinKey(NiceName(k))).ToDictionary(g => g.Key, g => g.ToList());
 
+        // Every entry inside a package has the package's path and key, so each path is worked out once.
+        var done = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var a in assets)
         {
             if (!a.PackKey.Equals(a.Path, StringComparison.OrdinalIgnoreCase)) continue; // already in a folder pack
+            if (done.TryGetValue(a.Path, out var known)) { a.PackKey = known; continue; }
+            Join(a);
+            done[a.Path] = a.PackKey;
+        }
+
+        void Join(AssetRecord a)
+        {
             var kind = Classifier.Classify(a.Path);
             // A .blend kept by the import (older versions put it in _Archives) belongs to the pack made from it too.
-            if (kind is not (AssetKind.UnityPackage or AssetKind.Archive or AssetKind.SourceArt)) continue;
-            if (byImport.TryGetValue(a.Path, out var target)) { a.PackKey = target; continue; }
+            if (kind is not (AssetKind.UnityPackage or AssetKind.Archive or AssetKind.SourceArt)) return;
+            if (byImport.TryGetValue(a.Path, out var target)) { a.PackKey = target; return; }
             var segs = a.Path.Split('/');
-            if (kind == AssetKind.SourceArt && !(segs.Length >= 2 && segs[0].Equals(ArchivesFolder, StringComparison.OrdinalIgnoreCase))) continue;
+            if (kind == AssetKind.SourceArt && !(segs.Length >= 2 && segs[0].Equals(ArchivesFolder, StringComparison.OrdinalIgnoreCase))) return;
             var name = JoinKey(NiceName(kind == AssetKind.SourceArt ? System.IO.Path.ChangeExtension(a.Path, null) : a.Path));
-            if (name.Length == 0) continue;
+            if (name.Length == 0) return;
             List<string>? fits = null;
             if (segs.Length == 3 && segs[0].Equals(UnityPackagesFolder, StringComparison.OrdinalIgnoreCase))
                 byName.TryGetValue((segs[1].ToLowerInvariant(), name), out fits);

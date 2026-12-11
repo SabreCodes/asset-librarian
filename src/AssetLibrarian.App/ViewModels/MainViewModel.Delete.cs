@@ -94,7 +94,7 @@ public partial class MainViewModel
                 view.Rebuild();
             }
         });
-        RefreshPacks(); ApplyFilter(); RefreshPackCards();
+        RefreshPacks(filter: false); ApplyFilter(); RefreshPackCards();
         Status = $"Moved {moved:N0} file(s) to _ToDelete. Put back on the Delete list page brings them back." +
                  (projectNotes.Count > 0 ? " Projects: " + string.Join("; ", projectNotes) + "." : "") +
                  (failures.Count > 0 ? $" {failures.Count} couldn't move (first: {failures[0].From}: {failures[0].Reason})." : "");

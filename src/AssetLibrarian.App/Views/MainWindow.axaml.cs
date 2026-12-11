@@ -67,7 +67,7 @@ public partial class MainWindow : AppWindow, IUiHost
         });
         RightClick.Attach<LinkItem>(LinksList, l => new List<MenuEntry?>
         {
-            new("📚 Show in Library", () => Vm.ShowLinkInLibrary(l)),
+            new("📚 Show in Library", () => _ = Vm.ShowLinkInLibrary(l)),
             null,
             new("➖ Remove from project…", () => Vm.AskRemoveLink(l)),
         });

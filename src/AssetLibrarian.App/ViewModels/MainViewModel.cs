@@ -41,7 +41,7 @@ public partial class MainViewModel : ObservableObject
     public IUiHost? Ui { get; set; }
 
     public ObservableCollection<PackItem> Packs { get; } = new();
-    public ObservableCollection<AssetItem> Assets { get; } = new();
+    public BulkCollection<AssetItem> Assets { get; } = new();
     public ObservableCollection<AssetItem> Related { get; } = new();
     public List<string> KindFilters { get; } = new[] { "All kinds" }.Concat(Enum.GetNames<AssetKind>().Where(n => n != "Other").Order()).Append("Other").ToList();
     public List<AssetItem> Selection { get; } = new();
@@ -99,8 +99,9 @@ public partial class MainViewModel : ObservableObject
         UnityProjectText = Settings.UnityProject ?? "(none)";
         RefreshProjectChoices();
         _audio.Stopped += () => Dispatcher.UIThread.Post(() => IsPlaying = false);
-        if (Settings.ViewAllLibraries && Settings.Libraries.Count > 1) OpenAllLibraries();
-        else if (Settings.LibraryRoot != null && Directory.Exists(Settings.LibraryRoot)) OpenLibrary(Settings.LibraryRoot);
+        // Loaded in the background, so the window shows straight away (a big library takes seconds to read).
+        if (Settings.ViewAllLibraries && Settings.Libraries.Count > 1) _ = OpenAllLibrariesAsync();
+        else if (Settings.LibraryRoot != null && Directory.Exists(Settings.LibraryRoot)) _ = OpenLibraryAsync(Settings.LibraryRoot);
         else RefreshLibraryChoices();
     }
 
@@ -111,6 +112,8 @@ public partial class MainViewModel : ObservableObject
     public async Task RunSetup()
     {
         if (Ui == null) return;
+        // A library still opening (at start-up) is waited for, so setup isn't refused on first run.
+        if (_opening is { } opening) await opening;
         // Setup can switch the open library, which must not happen under a running scan, import or tidy-up.
         if (IsBusy) { Status = "Wait for the current job to finish (or cancel it), then open setup."; return; }
         await Ui.ShowSetup(new SetupViewModel(this));
@@ -118,18 +121,21 @@ public partial class MainViewModel : ObservableObject
 
     /// <summary>Called by the setup page after it saved the settings.</summary>
     /// <param name="importInto">For "import": the library to import into. It opens without becoming the main library.</param>
-    public void FinishSetup(string next, string? importInto = null)
+    public async Task FinishSetup(string next, string? importInto = null)
     {
         if (IsBusy) { Status = "Setup saved. It takes effect when the current job finishes; restart the app if the library doesn't switch."; return; }
-        _views.Clear(); Paths = null; Catalogue = null;
-        if (Settings.LibraryRoot != null) OpenLibrary(Settings.LibraryRoot);
         UnityProjectText = Settings.UnityProject ?? "(none)";
         RefreshProjectChoices();
+        // Only the library that will be used is opened (it used to read the main library, then the import one as well),
+        // and in the background, so the window doesn't freeze.
+        bool other = importInto != null && Directory.Exists(importInto)
+                     && (Settings.LibraryRoot == null || !AppSettings.SamePath(importInto, Settings.LibraryRoot));
+        var open = other ? importInto : Settings.LibraryRoot;
+        if (open != null) { if (!await OpenLibraryAsync(open, makeMain: !other)) return; }
+        else { _views.Clear(); Paths = null; Catalogue = null; RefreshLibraryChoices(); AfterCatalogueChanged(); }
         switch (next)
         {
             case "import":
-                if (importInto != null && Directory.Exists(importInto) && (Paths == null || !AppSettings.SamePath(importInto, Paths.Root)))
-                    OpenLibrary(importInto, makeMain: false);
                 Ui?.Navigate("import");
                 Status = "Setup saved. Click Import… to pick the archives or downloads to bring in.";
                 // Straight on to the import: the scan pop-up first if this library was never scanned, then the file picker.
@@ -154,9 +160,10 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnSelectedLibraryChanged(LibraryChoice? value)
     {
-        if (_switchingLibrary || value == null || IsBusy) return;
-        if (value.Entry == null) OpenAllLibraries();
-        else OpenLibrary(value.Entry.Root);
+        if (_switchingLibrary || value == null) return;
+        if (IsBusy) { Dispatcher.UIThread.Post(RefreshLibraryChoices); return; } // the menu goes back to the open library
+        if (value.Entry == null) _ = OpenAllLibrariesAsync();
+        else _ = OpenLibraryAsync(value.Entry.Root);
     }
 
     private static LibraryView LoadView(LibraryEntry e, Action<string>? onError = null)
@@ -176,21 +183,47 @@ public partial class MainViewModel : ObservableObject
     /// <param name="makeMain">False opens it for now only: the main library (the one the app opens with) stays as it was.</param>
     public void OpenLibrary(string root, bool makeMain = true)
     {
+        var entry = ChooseLibraryEntry(root, makeMain);
+        ++_openVersion; // a library still loading in the background is no longer wanted
+        string? error = null;
+        ShowLibrary(entry, LoadView(entry, e => error = e), error);
+    }
+
+    /// <summary>Like <see cref="OpenLibrary"/>, but reads the catalogue in the background (seconds on a big library) while the
+    /// window stays usable, with "Opening..." and Cancel in the status bar. False when it was cancelled or overtaken.</summary>
+    public async Task<bool> OpenLibraryAsync(string root, bool makeMain = true)
+    {
+        if (IsBusy) { Status = "Wait for the current job to finish (or cancel it), then pick the library again."; RefreshLibraryChoices(); return false; }
+        var entry = Settings.AddLibrary(root);
+        string? error = null;
+        var view = await LoadInBackground($"Opening {entry.Name}", () => LoadView(entry, e => error = e));
+        if (view == null) return false;
+        ChooseLibraryEntry(root, makeMain); // only now: a cancelled open leaves the settings as they were
+        ShowLibrary(entry, view, error);
+        return true;
+    }
+
+    private LibraryEntry ChooseLibraryEntry(string root, bool makeMain)
+    {
         var entry = Settings.AddLibrary(root);
         if (makeMain || Settings.LibraryRoot == null) Settings.LibraryRoot = entry.Root;
         Settings.ViewAllLibraries = false;
         Settings.Save();
+        return entry;
+    }
+
+    private void ShowLibrary(LibraryEntry entry, LibraryView view, string? error)
+    {
         _views.Clear();
-        var view = LoadView(entry, e => Status = e);
         _views.Add(view);
         Paths = view.Paths;
         Catalogue = view.Catalogue;
         LibraryRoot = Paths.Root;
         RefreshLibraryChoices();
-        AfterCatalogueChanged();
-        Status = Catalogue == null
+        AfterCatalogueChanged(rebuilt: true);
+        Status = error ?? (Catalogue == null
             ? $"Library '{entry.Name}' chosen. Click Scan to index it (the first scan reads every .unitypackage once, later scans are quick)."
-            : $"{entry.Name}: {Catalogue.Assets.Count:N0} items in {Catalogue.Packs.Count} packs. Last scan {Catalogue.LastScanUtc.ToLocalTime():g}.";
+            : $"{entry.Name}: {Catalogue.Assets.Count:N0} items in {Catalogue.Packs.Count} packs. Last scan {Catalogue.LastScanUtc.ToLocalTime():g}.");
     }
 
     /// <summary>Shows every library together. Browsing, previews and projects work; tools that move files need one library.</summary>
@@ -198,14 +231,84 @@ public partial class MainViewModel : ObservableObject
     {
         Settings.ViewAllLibraries = true;
         Settings.Save();
+        ++_openVersion;
+        string? error = null;
+        ShowAllLibraries(Settings.Libraries.Select(e => LoadView(e, err => error = err)).ToList(), error);
+    }
+
+    public async Task<bool> OpenAllLibrariesAsync()
+    {
+        if (IsBusy) { Status = "Wait for the current job to finish (or cancel it), then pick the library again."; RefreshLibraryChoices(); return false; }
+        var entries = Settings.Libraries.ToList();
+        string? error = null;
+        var views = await LoadInBackground($"Opening all {entries.Count} libraries",
+            () => entries.AsParallel().AsOrdered().Select(e => LoadView(e, err => error = err)).ToList());
+        if (views == null) return false;
+        Settings.ViewAllLibraries = true;
+        Settings.Save();
+        ShowAllLibraries(views, error);
+        return true;
+    }
+
+    private void ShowAllLibraries(List<LibraryView> views, string? error)
+    {
         _views.Clear();
-        foreach (var e in Settings.Libraries) _views.Add(LoadView(e, err => Status = err));
+        _views.AddRange(views);
         foreach (var v in _views) v.ShowName = true;
         Paths = null; Catalogue = null;
         LibraryRoot = string.Join("  ·  ", Settings.Libraries.Select(l => l.Root));
         RefreshLibraryChoices();
-        AfterCatalogueChanged();
-        Status = $"All {_views.Count} libraries: {_views.Sum(v => v.Catalogue?.Assets.Count ?? 0):N0} items. Pick one library to tidy, import or split.";
+        AfterCatalogueChanged(rebuilt: true);
+        Status = error ?? $"All {_views.Count} libraries: {_views.Sum(v => v.Catalogue?.Assets.Count ?? 0):N0} items. Pick one library to tidy, import or split.";
+    }
+
+    private int _openVersion;
+    /// <summary>True while a library is read in the background (the empty list says so instead of "Nothing to show").</summary>
+    [ObservableProperty] private bool _isOpeningLibrary;
+    /// <summary>The library read running in the background, if any.</summary>
+    private Task? _opening;
+
+    /// <summary>
+    /// Reads a library off the UI thread, with the status bar's progress bar and Cancel showing (this is a real wait on a
+    /// big library, not a cover for lag). Null when cancelled, or when another library was picked meanwhile.
+    /// </summary>
+    private async Task<T?> LoadInBackground<T>(string what, Func<T> load) where T : class
+    {
+        var version = ++_openVersion;
+        _pendingWork++;
+        IsBusy = true;
+        IsIndeterminate = true;
+        Progress = 0;
+        Status = what + "...";
+        var cts = _cts = new CancellationTokenSource();
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _opening = done.Task;
+        IsOpeningLibrary = true;
+        try
+        {
+            // Cancel stops the wait at once; the read finishes on its own in the background and is thrown away.
+            var result = await Task.Run(load).WaitAsync(cts.Token);
+            return version == _openVersion ? result : null;
+        }
+        catch (OperationCanceledException)
+        {
+            if (version == _openVersion) Status = what + " cancelled. The library that was open stays open.";
+            return null;
+        }
+        catch (Exception ex)
+        {
+            if (version == _openVersion) Status = what + " failed: " + ex.Message;
+            return null;
+        }
+        finally
+        {
+            _pendingWork--;
+            if (ReferenceEquals(_opening, done.Task)) { _opening = null; IsOpeningLibrary = false; }
+            done.SetResult(); // anyone waiting carries on after this library is shown
+            if (ReferenceEquals(_cts, cts)) { _cts = null; IsBusy = false; IsIndeterminate = false; }
+            cts.Dispose();
+            if (version == _openVersion) RefreshLibraryChoices(); // a cancelled pick shows the open library again
+        }
     }
 
     [RelayCommand]
@@ -265,10 +368,11 @@ public partial class MainViewModel : ObservableObject
         return false;
     }
 
-    private void AfterCatalogueChanged()
+    /// <param name="rebuilt">True when the view was just loaded (and so already worked out its relations and groups).</param>
+    private void AfterCatalogueChanged(bool rebuilt = false)
     {
-        if (Single is { } v) { v.Catalogue = Catalogue; v.Rebuild(); }
-        RefreshPacks();
+        if (!rebuilt && Single is { } v) { v.Catalogue = Catalogue; v.Rebuild(); }
+        RefreshPacks(filter: false);
         ApplyFilter();
         RefreshSmartTagCard();
     }
@@ -389,23 +493,54 @@ public partial class MainViewModel : ObservableObject
 
     // ---------- Browsing ----------
 
-    partial void OnSearchTextChanged(string value) => ApplyFilter();
+    partial void OnSearchTextChanged(string value)
+    {
+        // Clearing the search (often done by the app itself before it shows something) updates the list at once.
+        if (string.IsNullOrWhiteSpace(value)) ApplyFilter();
+        else _ = SearchSoon();
+    }
     partial void OnSelectedKindChanged(string value) => ApplyFilter();
-    partial void OnShowTilesChanged(bool value) => ApplyFilter();
+    partial void OnShowTilesChanged(bool value)
+    {
+        ApplyFilter();
+        OnPropertyChanged(nameof(ListItems));
+        OnPropertyChanged(nameof(TileItems));
+    }
+    // Only the view on show gets the items. The tiles don't scroll virtually (every tile is made), so a hidden tile view
+    // bound to the list made up to 20,000 tiles on each search and asked for their thumbnails.
+    public IEnumerable<AssetItem>? ListItems => ShowTiles ? null : Assets;
+    public IEnumerable<AssetItem>? TileItems => ShowTiles ? Assets : null;
     partial void OnBaseAssetsOnlyChanged(bool value) => ApplyFilter();
     partial void OnSourceModeChanged(bool value)
     {
-        RefreshPacks(); // the Source page also lists packs that only have parked .blend files
+        RefreshPacks(filter: false); // the Source page also lists packs that only have parked .blend files
         ApplyFilter();
     }
-    partial void OnPackFilterChanged(string value) => RefreshPacks();
+    partial void OnPackFilterChanged(string value)
+    {
+        // Typing in the pack box only narrows the pack menu: the file list changes only if the picked pack does.
+        var before = (SelectedPack?.Info?.Key, SelectedPack?.View);
+        RefreshPacks(filter: false);
+        if ((SelectedPack?.Info?.Key, SelectedPack?.View) != before) ApplyFilter();
+    }
     partial void OnSelectedPackChanged(PackItem? value)
     {
         LoadPackEditor(value is { Parked: false } ? value.Info : null);
-        ApplyFilter();
+        if (!_refreshingPacks) ApplyFilter();
     }
 
-    private void RefreshPacks()
+    private bool _refreshingPacks;
+
+    /// <param name="filter">False when the caller rebuilds the list itself straight after (it used to be built twice).</param>
+    private void RefreshPacks(bool filter = true)
+    {
+        _refreshingPacks = true;
+        try { RefreshPackList(); }
+        finally { _refreshingPacks = false; }
+        if (filter) ApplyFilter();
+    }
+
+    private void RefreshPackList()
     {
         var keep = SelectedPack?.Info?.Key;
         var keepView = SelectedPack?.View;
@@ -448,11 +583,14 @@ public partial class MainViewModel : ObservableObject
         row.IsOpen = open;
         if (open)
         {
-            int i = at + 1;
-            foreach (var k in RowsUnder(row)) Assets.Insert(i++, k);
+            Assets.InsertRange(at + 1, RowsUnder(row)); // one change for all of them
         }
         else
-            while (at + 1 < Assets.Count && Assets[at + 1].Depth > row.Depth) Assets.RemoveAt(at + 1);
+        {
+            int n = 0;
+            while (at + 1 + n < Assets.Count && Assets[at + 1 + n].Depth > row.Depth) n++;
+            Assets.RemoveRange(at + 1, n);
+        }
     }
 
     /// <summary>Which open/closed choice and sort a row remembers: packages by path, models by id (both per library).</summary>
@@ -476,16 +614,17 @@ public partial class MainViewModel : ObservableObject
     /// The rows shown under an opened row: a package's files, or a model's textures and materials. A model inside an
     /// opened package that was opened before opens again.
     /// </summary>
-    private List<AssetItem> RowsUnder(AssetItem row)
+    private List<AssetItem> RowsUnder(AssetItem row) => RowsUnder(row, _packageChoice, _packageSort);
+
+    /// <summary>Like <see cref="RowsUnder(AssetItem)"/>, with the open/closed choices and package sorts passed in (copies of
+    /// them when the background search builds the list).</summary>
+    private static List<AssetItem> RowsUnder(AssetItem row, IReadOnlyDictionary<string, bool> choices, IReadOnlyDictionary<string, FileSort> sorts)
     {
         var rows = new List<AssetItem>();
         var packs = row.View?.Catalogue?.PackIndex();
         IEnumerable<AssetRecord> kids;
         if (row.IsPackage)
-        {
-            var sort = SortInside(row);
-            kids = _packageSort.ContainsKey(OpenKey(row)) ? ListSorting.Sort(row.Kids!, sort, a => packs?.GetValueOrDefault(a.PackKey)?.Name ?? a.PackKey) : row.Kids!;
-        }
+            kids = sorts.TryGetValue(OpenKey(row), out var sort) ? ListSorting.Sort(row.Kids!, sort, a => packs?.GetValueOrDefault(a.PackKey)?.Name ?? a.PackKey) : row.Kids!;
         else
             kids = ListSorting.Sort(row.RelatedIds.Select(id => row.View?.ById(id)).OfType<AssetRecord>().Where(r => !PackDetector.InQuarantine(r.Path)), FileSort.NameAToZ);
         foreach (var k in kids)
@@ -493,10 +632,10 @@ public partial class MainViewModel : ObservableObject
             var item = new AssetItem(k, packs?.GetValueOrDefault(k.PackKey), row.View) { Depth = row.Depth + 1 };
             rows.Add(item);
             // Textures under a model don't open again (a model's textures are the end of the line).
-            if (row.IsPackage && item.CanOpen && _packageChoice.TryGetValue(OpenKey(item), out var open) && open)
+            if (row.IsPackage && item.CanOpen && choices.TryGetValue(OpenKey(item), out var open) && open)
             {
                 item.IsOpen = true;
-                rows.AddRange(RowsUnder(item));
+                rows.AddRange(RowsUnder(item, choices, sorts));
             }
         }
         return rows;
@@ -510,86 +649,184 @@ public partial class MainViewModel : ObservableObject
         Ui?.SelectAssets(new HashSet<string> { pkg.Record.Id }, revealMissing: false);
     }
 
+    // ---------- Filtering the list ----------
+    // Typing searches after a short pause and in the background, so keys never wait for the list. Everything else
+    // (picking a kind, a pack, a sort...) updates at once, because the app sometimes acts on the new list straight after.
+
+    /// <summary>How long typing has to pause before the search runs (a fast typist presses a key every 100 to 150 ms).</summary>
+    public const int SearchDelayMs = 200;
+    /// <summary>"Searching..." only shows when a search takes at least this long, so quick searches don't flicker.</summary>
+    public const int SearchingNoteDelayMs = 300;
+    private int _filterVersion;
+    private CancellationTokenSource? _searchCts;
+    /// <summary>Background work still running (a search or a library being opened). Used by the headless benchmark.</summary>
+    private int _pendingWork;
+    public bool IsWorking => _pendingWork > 0;
+    [ObservableProperty] private bool _isSearching;
+
+    private async Task SearchSoon()
+    {
+        var version = ++_filterVersion;
+        _searchCts?.Cancel();
+        var cts = _searchCts = new CancellationTokenSource();
+        _pendingWork++;
+        try
+        {
+            await Task.Delay(SearchDelayMs);
+            if (version != _filterVersion) return;
+            var input = CaptureFilter();
+            var work = Task.Run(() => ComputeFilter(input, cts.Token), cts.Token);
+            if (await Task.WhenAny(work, Task.Delay(SearchingNoteDelayMs)) != work && version == _filterVersion) IsSearching = true;
+            FilterResult result;
+            try { result = await work; }
+            catch (OperationCanceledException) { return; }
+            catch (Exception) when (version == _filterVersion)
+            {
+                // Most likely the catalogue changed under the search (a scan or import finished): search again, here.
+                ApplyFilter();
+                return;
+            }
+            if (version == _filterVersion) ShowFilterResult(result);
+        }
+        finally
+        {
+            _pendingWork--;
+            if (version == _filterVersion) IsSearching = false;
+            cts.Dispose();
+            if (ReferenceEquals(_searchCts, cts)) _searchCts = null;
+        }
+    }
+
+    /// <summary>Rebuilds the list now, on this thread. A search still waiting or running is dropped (this one is newer).</summary>
     private void ApplyFilter()
     {
-        Assets.Clear();
-        if (_views.All(v => v.Catalogue == null)) { ResultCount = ""; return; }
-        var words = string.IsNullOrWhiteSpace(SearchText) ? Array.Empty<string>() : SearchText.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        ++_filterVersion;
+        _searchCts?.Cancel();
+        IsSearching = false;
+        ShowFilterResult(ComputeFilter(CaptureFilter(), CancellationToken.None));
+    }
+
+    private sealed record FilterView(LibraryView View, AssetRecord[] Assets, AssetRecord[] BlendSources, Dictionary<string, PackInfo> Packs);
+    private sealed record FilterInput(List<FilterView> Views, string[] Words, bool KindSet, AssetKind Kind, bool Tiles, bool ModelsOnly,
+        bool SourceMode, PackInfo? Pack, LibraryView? PackView, FileSort Sort, Dictionary<string, bool> Choices, Dictionary<string, FileSort> Sorts);
+    private sealed record FilterResult(List<AssetItem> Items, string Count);
+
+    /// <summary>Everything the list depends on, copied, so the search can run in the background while the app carries on.</summary>
+    private FilterInput CaptureFilter()
+    {
         bool kindSet = SelectedKind != "All kinds" && Enum.TryParse<AssetKind>(SelectedKind, out _);
-        var kind = kindSet ? Enum.Parse<AssetKind>(SelectedKind) : AssetKind.Other;
+        return new FilterInput(
+            _views.Where(v => v.Catalogue != null).Select(v => new FilterView(v, v.Catalogue!.Assets.ToArray(), v.BlendSources.ToArray(), v.Catalogue.PackIndex())).ToList(),
+            string.IsNullOrWhiteSpace(SearchText) ? Array.Empty<string>() : SearchText.Split(' ', StringSplitOptions.RemoveEmptyEntries),
+            kindSet, kindSet ? Enum.Parse<AssetKind>(SelectedKind) : AssetKind.Other,
+            ShowTiles, BaseAssetsOnly, SourceMode, SelectedPack?.Info, SelectedPack?.View, ListSorting.Parse(SortBy),
+            new Dictionary<string, bool>(_packageChoice, StringComparer.OrdinalIgnoreCase),
+            new Dictionary<string, FileSort>(_packageSort, StringComparer.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Works out the rows of the list. Touches nothing on screen, so it can run in the background.</summary>
+    private static FilterResult ComputeFilter(FilterInput f, CancellationToken ct)
+    {
+        if (f.Views.Count == 0) return new FilterResult(new(), "");
+        var words = f.Words;
         var all = new List<AssetRecord>();
-        var viewOf = new Dictionary<AssetRecord, LibraryView>(ReferenceEqualityComparer.Instance);
+        // Which library each listed file is in. With one library open (the usual case) that's always the same one, so the
+        // big lookup is only kept when several libraries are shown together.
+        var single = f.Views.Count == 1 ? f.Views[0] : null;
+        var viewOf = new Dictionary<AssetRecord, FilterView>(ReferenceEqualityComparer.Instance);
         var packagesAt = new Dictionary<string, AssetRecord>(StringComparer.OrdinalIgnoreCase);
         int hidden = 0, sources = 0;
-        foreach (var v in _views.Where(v => v.Catalogue != null))
+        foreach (var fv in f.Views)
         {
-            if (SelectedPack?.View is { } pv && pv != v) continue;
-            // Files in _ToDelete are on their way out: the Delete list page deals with them, browsing doesn't show them.
-            IEnumerable<AssetRecord> q = v.Catalogue!.Assets.Where(a => !PackDetector.InQuarantine(a.Path));
-            // Source files (.blend, .psd, _Source folders...) have their own page; the Library lists the rest.
-            if (SourceMode) q = q.Where(v.IsSource).Concat(v.BlendSources);
-            else q = q.Where(a => { if (!v.IsSource(a)) return true; sources++; return false; });
-            if (SelectedPack?.Info is { } pi) q = q.Where(a => a.PackKey.Equals(pi.Key, StringComparison.OrdinalIgnoreCase));
-            var scoped = q.ToList();
-            foreach (var a in scoped.Where(a => !a.IsInContainer && a.Kind is AssetKind.UnityPackage or AssetKind.Archive)) { packagesAt.TryAdd(PackageKey(v, a.Path), a); viewOf[a] = v; }
-            // Tiles show packages as one tile each; the list opens them.
-            if (ShowTiles) scoped = scoped.Where(a => !a.IsInContainer).ToList();
-            IEnumerable<AssetRecord> m = scoped;
-            if (kindSet) m = m.Where(a => a.Kind == kind);
-            // Name, path and tags: matching the pack name too would return every file in a pack. Tags match broad or specific ("vehicle", "car").
-            if (words.Length > 0)
-                m = m.Where(a => words.All(w => a.Name.Contains(w, StringComparison.OrdinalIgnoreCase)
-                                                || (a.InnerPath ?? a.Path).Contains(w, StringComparison.OrdinalIgnoreCase)
-                                                || a.Tags.Any(t => Tags.Matches(t, w))));
-            foreach (var a in m)
+            ct.ThrowIfCancellationRequested();
+            var v = fv.View;
+            if (f.PackView is { } pv && pv != v) continue;
+            // One pass over the files, no intermediate lists: it runs over every file of the library on each search.
+            void Consider(AssetRecord a)
             {
+                if (f.Pack is { } pi && !a.PackKey.Equals(pi.Key, StringComparison.OrdinalIgnoreCase)) return;
+                if (!a.IsInContainer && a.Kind is AssetKind.UnityPackage or AssetKind.Archive) { packagesAt.TryAdd(PackageKey(v, a.Path), a); if (single == null) viewOf[a] = fv; }
+                // Tiles show packages as one tile each; the list opens them.
+                if (f.Tiles && a.IsInContainer) return;
+                if (f.KindSet && a.Kind != f.Kind) return;
+                // Name, path and tags: matching the pack name too would return every file in a pack. Tags match broad or specific ("vehicle", "car").
+                foreach (var w in words)
+                    if (!(a.Name.Contains(w, StringComparison.OrdinalIgnoreCase)
+                          || (a.InnerPath ?? a.Path).Contains(w, StringComparison.OrdinalIgnoreCase)
+                          || a.Tags.Any(t => Tags.Matches(t, w)))) return;
                 // Models only: just 3D models (and .blend files, plus the packages themselves). A model's textures and
                 // materials are in its Related list.
                 // Picking a kind in the dropdown wins, so "Texture" still lists textures with the button on.
                 // Inside a package everything shows (sounds, images...), except the textures and materials a model in it
                 // uses: those open under the model.
-                if (BaseAssetsOnly && !kindSet && (a.IsInContainer ? v.Groups?.IsRelatedOnly(a.Id) == true : !IsModelLike(a))) { hidden++; continue; }
+                if (f.ModelsOnly && !f.KindSet && (a.IsInContainer ? v.Groups?.IsRelatedOnly(a.Id) == true : !IsModelLike(a))) { hidden++; return; }
                 all.Add(a);
-                viewOf[a] = v;
+                if (single == null) viewOf[a] = fv;
             }
+            foreach (var a in fv.Assets)
+            {
+                // Files in _ToDelete are on their way out: the Delete list page deals with them, browsing doesn't show them.
+                if (PackDetector.InQuarantine(a.Path)) continue;
+                // Source files (.blend, .psd, _Source folders...) have their own page; the Library lists the rest.
+                if (v.IsSource(a) != f.SourceMode) { if (!f.SourceMode) sources++; continue; }
+                Consider(a);
+            }
+            if (f.SourceMode) foreach (var a in fv.BlendSources) Consider(a);
         }
-        var sort = ListSorting.Parse(SortBy);
-        var packIndex = _views.ToDictionary(v => v, v => v.Catalogue?.PackIndex() ?? new());
-        PackInfo? PackOf(AssetRecord a) => viewOf.TryGetValue(a, out var v) ? packIndex[v].GetValueOrDefault(a.PackKey) : null;
+        ct.ThrowIfCancellationRequested();
+        FilterView? FilterViewOf(AssetRecord a) => single ?? viewOf.GetValueOrDefault(a);
+        PackInfo? PackOf(AssetRecord a) => FilterViewOf(a)?.Packs.GetValueOrDefault(a.PackKey);
         string PackName(AssetRecord a) => PackOf(a)?.Name ?? a.PackKey;
-        int cap = ShowTiles ? MaxTiles : MaxListed;
+        LibraryView? ViewOf(AssetRecord a) => FilterViewOf(a)?.View;
+        // Every file inside a package has the same key: make each key once, not once per file.
+        var keys = new Dictionary<(LibraryView?, string), string>();
+        string KeyOf(AssetRecord a)
+        {
+            var k = (ViewOf(a), a.Path);
+            if (!keys.TryGetValue(k, out var key)) keys[k] = key = PackageKey(k.Item1, a.Path);
+            return key;
+        }
+        int cap = f.Tiles ? MaxTiles : MaxListed;
         int total, insideCount = 0;
-        if (ShowTiles)
+        var items = new List<AssetItem>();
+        if (f.Tiles)
         {
             total = all.Count;
-            foreach (var a in ListSorting.Sort(all, sort, PackName).Take(cap)) Assets.Add(new AssetItem(a, PackOf(a), viewOf[a]));
+            foreach (var a in ListSorting.Sort(all, f.Sort, PackName).Take(cap)) items.Add(new AssetItem(a, PackOf(a), ViewOf(a)));
         }
         else
         {
-            var filtering = words.Length > 0 || kindSet;
+            var filtering = words.Length > 0 || f.KindSet;
             // Keys include the library, so same-named packages in two libraries stay apart.
-            var rows = PackageTree.Build(all, sort, PackName, k => packagesAt.GetValueOrDefault(k),
-                k => _packageChoice.TryGetValue(k, out var c) ? c : null,
-                filtering, a => PackageKey(viewOf.GetValueOrDefault(a), a.Path));
+            var rows = PackageTree.Build(all, f.Sort, PackName, k => packagesAt.GetValueOrDefault(k),
+                k => f.Choices.TryGetValue(k, out var c) ? c : null,
+                filtering, KeyOf);
+            ct.ThrowIfCancellationRequested();
             total = rows.Count(r => r.Depth == 0);
             insideCount = all.Count(a => a.IsInContainer);
             foreach (var r in rows.Where(r => r.Depth == 0))
             {
-                if (Assets.Count >= cap) break;
-                var v = viewOf.GetValueOrDefault(r.Record);
-                var item = new AssetItem(r.Record, PackOf(r.Record), v) { Kids = r.Record.IsInContainer ? null : r.Kids };
-                Assets.Add(item);
+                if (items.Count >= cap) break;
+                var item = new AssetItem(r.Record, PackOf(r.Record), ViewOf(r.Record)) { Kids = r.Record.IsInContainer ? null : r.Kids };
+                items.Add(item);
                 // A package opened by the user or by a search, or a model whose textures were opened.
-                var open = item.IsPackage ? r.Open : item.CanOpen && _packageChoice.TryGetValue(OpenKey(item), out var o) && o;
+                var open = item.IsPackage ? r.Open : item.CanOpen && f.Choices.TryGetValue(OpenKey(item), out var o) && o;
                 if (!open || !item.CanOpen) continue;
                 item.IsOpen = true;
-                foreach (var k in RowsUnder(item)) Assets.Add(k);
+                items.AddRange(RowsUnder(item, f.Choices, f.Sorts));
             }
         }
-        ResultCount = (total > cap ? $"{total:N0} matches, showing the first {cap:N0} (narrow the search)" : $"{total:N0} items") +
-                      (insideCount > 0 ? $" · {insideCount:N0} inside packages (▸ opens one)" : "") +
-                      (hidden > 0 ? $" · {hidden:N0} other files hidden by Models only (textures, materials, prefabs...)" : "") +
-                      (!SourceMode && sources > 0 ? $" · {sources:N0} source files are on the Source page" : "");
+        var count = (total > cap ? $"{total:N0} matches, showing the first {cap:N0} (narrow the search)" : $"{total:N0} items") +
+                    (insideCount > 0 ? $" · {insideCount:N0} inside packages (▸ opens one)" : "") +
+                    (hidden > 0 ? $" · {hidden:N0} other files hidden by Models only (textures, materials, prefabs...)" : "") +
+                    (!f.SourceMode && sources > 0 ? $" · {sources:N0} source files are on the Source page" : "");
+        return new FilterResult(items, count);
+    }
+
+    private void ShowFilterResult(FilterResult r)
+    {
+        Assets.ReplaceAll(r.Items); // one change for the whole list, not one per row
+        ResultCount = r.Count;
         // The preview follows the list: a file that is no longer listed (another pack picked) isn't left showing.
         if (Current is { } cur && !Assets.Any(x => x.View == cur.View && x.Record.Id.Equals(cur.Record.Id, StringComparison.OrdinalIgnoreCase)))
         {
@@ -959,9 +1196,10 @@ public partial class MainViewModel : ObservableObject
         SearchText = "";
         SelectedKind = "All kinds";
         SelectedPack = Packs.FirstOrDefault();
-        Assets.Clear();
-        foreach (var a in ListSorting.Sort(cat.Assets.Where(a => set.Contains(a.Id) && !PackDetector.InQuarantine(a.Path)), ListSorting.Parse(SortBy)))
-            Assets.Add(new AssetItem(a, packs.GetValueOrDefault(a.PackKey), view));
+        ++_filterVersion; // a search still running mustn't replace this list when it finishes
+        _searchCts?.Cancel();
+        Assets.ReplaceAll(ListSorting.Sort(cat.Assets.Where(a => set.Contains(a.Id) && !PackDetector.InQuarantine(a.Path)), ListSorting.Parse(SortBy))
+            .Select(a => new AssetItem(a, packs.GetValueOrDefault(a.PackKey), view)).ToList());
         ResultCount = $"{Assets.Count} items (selection + what it needs)";
     }
 

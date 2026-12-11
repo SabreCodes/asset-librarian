@@ -194,7 +194,13 @@ public static class CatalogueExtensions
         var oldPacks = cat.PackIndex();
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var before = cat.Assets.Select(a => a.PackKey).ToList();
-        foreach (var a in cat.Assets) a.PackKey = PackDetector.PackKeyFor(a.Path);
+        // Every entry inside a package shares the package's path: work each path's key out once.
+        var keyOfPath = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var a in cat.Assets)
+        {
+            if (!keyOfPath.TryGetValue(a.Path, out var key)) keyOfPath[a.Path] = key = PackDetector.PackKeyFor(a.Path);
+            a.PackKey = key;
+        }
         PackDetector.JoinPacks(cat.Assets, cat.Imported);
         for (int i = 0; i < cat.Assets.Count; i++)
             if (!cat.Assets[i].PackKey.Equals(before[i], StringComparison.OrdinalIgnoreCase)) map.TryAdd(before[i], cat.Assets[i].PackKey);

@@ -8,6 +8,8 @@ using AssetLibrarian.App.Views;
 
 AppBuilder.Configure<AssetLibrarian.App.App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
 
+if (args[0] == "bench") return Bench.Run(args[1..]);
+
 // "import <library> <archive> <outDir> [entry name]": the import review of one archive, then the entry clicked
 // (a nested archive opens its contents), then the first model inside it.
 if (args[0] == "import")
