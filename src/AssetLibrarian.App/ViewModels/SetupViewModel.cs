@@ -249,10 +249,17 @@ public partial class SetupViewModel : DialogBase
         { Message = $"{bad.Name}: type its GitHub repo as owner/repo (e.g. yourname/your-game), or untick 'It has a GitHub repo'."; return; }
         var s = _main.Settings;
         s.Libraries = Libraries.Select(l => new LibraryEntry { Name = string.IsNullOrWhiteSpace(l.Name) ? LibraryEntry.DefaultName(l.Root) : l.Name.Trim(), Root = l.Root }).ToList();
-        s.Projects = Projects.Select(p => new ProjectEntry
+        var before = s.Projects.ToList();
+        s.Projects = Projects.Select(p =>
         {
-            Name = string.IsNullOrWhiteSpace(p.Name) ? LibraryEntry.DefaultName(p.UnityPath) : p.Name.Trim(), UnityPath = p.UnityPath,
-            CatalogueRepo = p.HasRepo ? CleanRepo(p.Repo) : null, InCatalogue = p.InCatalogue,
+            // Keep what this page doesn't show (the project's app, its Available links) for projects already in the list.
+            var old = before.FirstOrDefault(o => o.UnityPath != null && AppSettings.SamePath(o.UnityPath, p.UnityPath));
+            return new ProjectEntry
+            {
+                Name = string.IsNullOrWhiteSpace(p.Name) ? LibraryEntry.DefaultName(p.UnityPath) : p.Name.Trim(), UnityPath = p.UnityPath,
+                CatalogueRepo = p.HasRepo ? CleanRepo(p.Repo) : null, InCatalogue = p.InCatalogue,
+                App = old?.App ?? AssetLibrarian.Core.Projects.ProjectApp.Unity, Available = old?.Available ?? new(),
+            };
         }).ToList();
         if (NewToken.Trim().Length > 0) s.SetToken(NewToken.Trim());
         var mainLib = Libraries.FirstOrDefault(l => l.IsMain) ?? Libraries[0];

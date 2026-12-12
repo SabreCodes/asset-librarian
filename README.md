@@ -5,7 +5,7 @@
 # Asset Librarian
 
 **A free Windows app that keeps a big library of game assets in order.**
-Import packs with their licences, find and preview anything, and send what you need to your Unity projects.
+Import packs with their licences, find and preview anything, and send what you need to your Unity, Godot, Unreal, Blender or video projects.
 
 [![Latest release](https://img.shields.io/github/v/release/SabreCodes/asset-librarian?label=download&color=4f3cc9)](https://github.com/SabreCodes/asset-librarian/releases/latest)
 [![Build](https://github.com/SabreCodes/asset-librarian/actions/workflows/build.yml/badge.svg)](https://github.com/SabreCodes/asset-librarian/actions/workflows/build.yml)
@@ -48,9 +48,10 @@ own, shows it before you open anything, keeps every pack's licence attached, and
   that belong together, drops duplicate copies and spots colour variants on one texture sheet.
 - **Variations.** Open/closed, damaged or recoloured versions of a model become one library entry.
 - **Packs at a glance.** A card grid of every pack with its author, licence, counts and size.
-- **Send to Unity.** Link assets to a Unity project and the app copies them in with their textures and materials,
-  keeps them in step, and takes the copies out again if you remove them. A small Unity Editor add-on is installed
-  for you.
+- **Send to your projects.** Link assets, or right-click a whole pack, to send them to a Unity, Godot or Unreal
+  project, or to a folder for Blender, Maya, Premiere Pro, DaVinci Resolve or any other app. The app copies in what
+  that app can use (with textures and materials), keeps it in step, and takes the copies out again if you remove
+  them. For Unity a small Editor add-on is installed for you.
 - **Tools.** Tidy up into `Domain/Author/Pack/...` (previewed first, undoable), find duplicates, split multi-model
   FBX/OBJ files, and copy-and-paste download helpers for stores whose terms allow them.
 - **Licences from a web page.** Save a seller's licence page (by link, pasted text or a saved PDF/page) as a dated,
@@ -97,7 +98,7 @@ itself. Prefer a classic install wizard? Use the **.msi**. Want no install at al
 doesn't update itself). The [setup guide](docs/SETUP.md) walks through the first run click by click.
 
 **Needs:** Windows 10 or 11 (64-bit). [Blender](https://www.blender.org/) is optional, for .blend files.
-[Unity](https://unity.com/) is optional, for sending assets to projects.
+Unity, Godot, Unreal Engine and the other apps you send to are optional.
 
 ## Build it yourself
 

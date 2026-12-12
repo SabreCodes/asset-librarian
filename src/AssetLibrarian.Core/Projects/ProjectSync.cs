@@ -7,7 +7,7 @@ using AssetLibrarian.Core.Scanning;
 
 namespace AssetLibrarian.Core.Projects;
 
-/// <summary>A file the app put into the Unity project for a link. Only files listed here are ever removed again.</summary>
+/// <summary>A file the app put into the project for a link. Only files listed here are ever removed again.</summary>
 public sealed class ProjectCopy
 {
     /// <summary>Path inside the Unity project, such as Assets/ThirdParty/Synty/.../Car.fbx.</summary>
@@ -35,9 +35,13 @@ public sealed class ProjectLink
     public List<ProjectCopy> Copies { get; set; } = new();
     /// <summary>Colours of a texture-sheet model sent to the project (null: all of them).</summary>
     public List<string>? Colours { get; set; }
+    /// <summary>Set for a whole pack sent in one go (Packs page): the link stands for every file of the pack the app uses,
+    /// and <see cref="AssetId"/> is empty.</summary>
+    public string? PackKey { get; set; }
+    public bool IsPack => !string.IsNullOrEmpty(PackKey);
 }
 
-/// <summary>Saved as AssetLibrarian.links.json in the Unity project folder (next to Assets, which Unity doesn't import),
+/// <summary>Saved as AssetLibrarian.links.json in the project folder (for Unity next to Assets, which Unity doesn't import),
 /// so the links travel with the project, including in its git repo.</summary>
 public sealed class ProjectManifest
 {
@@ -50,15 +54,17 @@ public enum LinkState { InUnity, MissingInUnity, ChangedInUnity, NotInLibrary }
 public sealed class LinkStatus
 {
     public LinkState State { get; set; }
+    /// <summary>The project's app, for the wording ("In Unity", "In Godot").</summary>
+    public string App { get; set; } = "Unity";
     public int Present { get; set; }
     public int Missing { get; set; }
     public int Changed { get; set; }
     public string Text => State switch
     {
         LinkState.NotInLibrary => "Can't find it in the library any more",
-        LinkState.MissingInUnity => $"{Missing} file(s) missing in Unity — Put back missing files restores them",
-        LinkState.ChangedInUnity => $"In Unity ({Changed} file(s) edited there, they're kept as they are)",
-        _ => $"In Unity ({Present} file(s))",
+        LinkState.MissingInUnity => $"{Missing} file(s) missing in {App} — Put back missing files restores them",
+        LinkState.ChangedInUnity => $"In {App} ({Changed} file(s) edited there, they're kept as they are)",
+        _ => $"In {App} ({Present} file(s))",
     };
 }
 
@@ -84,7 +90,7 @@ public sealed class SyncReport
     public List<string> Problems { get; } = new();
 }
 
-/// <summary>Links library assets to a Unity project, keeps copies in step, and removes the copies again.</summary>
+/// <summary>Links library assets to a project (Unity, Godot, a Blender folder...), keeps copies in step, and removes the copies again.</summary>
 public static class ProjectSync
 {
     public const string ManifestName = "AssetLibrarian.links.json";
@@ -124,10 +130,54 @@ public static class ProjectSync
     }
 
     public static ProjectLink? Find(ProjectManifest m, string library, AssetRecord a) =>
-        m.Links.FirstOrDefault(l => AppSettings.SamePath(l.Library, library) && l.AssetId.Equals(a.Id, StringComparison.OrdinalIgnoreCase));
+        m.Links.FirstOrDefault(l => !l.IsPack && AppSettings.SamePath(l.Library, library) && l.AssetId.Equals(a.Id, StringComparison.OrdinalIgnoreCase));
+
+    public static ProjectLink? FindPack(ProjectManifest m, string library, string packKey) =>
+        m.Links.FirstOrDefault(l => l.IsPack && AppSettings.SamePath(l.Library, library) && l.PackKey!.Equals(packKey, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The files of a pack that a whole-pack send gives this app: what it can use, without the zips and Unity
+    /// packages themselves (their contents are sent), and for game engines without source files.</summary>
+    public static List<AssetRecord> PackFiles(Catalogue cat, string packKey, ProjectApp app)
+    {
+        var source = SourceFiles.SourcePackKeys(cat);
+        return cat.Assets.Where(a => a.PackKey.Equals(packKey, StringComparison.OrdinalIgnoreCase) && !PackDetector.InQuarantine(a.Path))
+            .Where(a => !(a.Kind == AssetKind.Archive && !a.IsInContainer))
+            .Where(a => app == ProjectApp.Unity ? !SourceFiles.IsSource(a, source) : ProjectApps.IncludeInPackSend(app, a, source))
+            .ToList();
+    }
+
+    /// <summary>What a whole-pack send would copy: file count and bytes (zip and package entries by their listed size), and
+    /// how many of the pack's files the app doesn't use. Nothing is written.</summary>
+    public static (int Files, long Bytes, int NotUsed) PackSendSize(Catalogue cat, string packKey, ProjectApp app)
+    {
+        var all = cat.Assets.Where(a => a.PackKey.Equals(packKey, StringComparison.OrdinalIgnoreCase) && !PackDetector.InQuarantine(a.Path)).ToList();
+        var send = PackFiles(cat, packKey, app);
+        // A Unity package sent to Unity is unpacked: count its entries, not the package file.
+        var counted = send.Where(a => !(a.Kind == AssetKind.UnityPackage && !a.IsInContainer && send.Any(e => e.UnityGuid != null && e.Path == a.Path))).ToList();
+        var containers = all.Where(a => !a.IsInContainer && a.Kind is AssetKind.Archive or AssetKind.UnityPackage).Select(a => a.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var notUsed = all.Count(a => !send.Contains(a) && !(containers.Contains(a.Path) && !a.IsInContainer));
+        return (counted.Count, counted.Sum(a => a.Size), notUsed);
+    }
+
+    /// <summary>Links a whole pack (one link for all of it) and copies every file the app uses into the project. Never overwrites.</summary>
+    public static SyncReport LinkPack(string project, ProjectManifest m, LibraryPaths paths, Catalogue cat, PackInfo pack,
+        string exportBase = "Assets/ThirdParty", CancellationToken ct = default, ProjectApp app = ProjectApp.Unity)
+    {
+        var report = new SyncReport();
+        var link = FindPack(m, paths.Root, pack.Key);
+        if (link == null)
+        {
+            link = new ProjectLink { Library = paths.Root, PackKey = pack.Key, AssetPath = pack.Key, Name = pack.Name, Kind = AssetKind.Other };
+            m.Links.Add(link);
+        }
+        CopyInto(project, m, link, paths, cat, PackFiles(cat, pack.Key, app), exportBase, report, ct, app);
+        Save(project, m);
+        if (app == ProjectApp.Unity) UnityExporter.RequestRefresh(project, report.WrittenRels);
+        return report;
+    }
 
     /// <summary>Finds a link's asset in its library's catalogue: by id, else by path (ids can change when a file moves).</summary>
-    public static AssetRecord? Resolve(ProjectLink link, Catalogue cat) =>
+    public static AssetRecord? Resolve(ProjectLink link, Catalogue cat) => link.IsPack ? null :
         cat.Assets.FirstOrDefault(a => a.Id.Equals(link.AssetId, StringComparison.OrdinalIgnoreCase))
         ?? cat.Assets.FirstOrDefault(a => a.Path.Equals(link.AssetPath, StringComparison.OrdinalIgnoreCase)
                                           && string.Equals(a.InnerPath, link.InnerPath, StringComparison.OrdinalIgnoreCase));
@@ -136,7 +186,7 @@ public static class ProjectSync
     /// <paramref name="closureOf"/> returns an asset plus everything it needs (textures, materials).</summary>
     public static SyncReport Link(string project, ProjectManifest m, LibraryPaths paths, Catalogue cat,
         IEnumerable<AssetRecord> assets, Func<AssetRecord, IReadOnlyCollection<AssetRecord>> closureOf,
-        string exportBase = "Assets/ThirdParty", CancellationToken ct = default)
+        string exportBase = "Assets/ThirdParty", CancellationToken ct = default, ProjectApp app = ProjectApp.Unity)
     {
         var report = new SyncReport();
         foreach (var a in assets)
@@ -148,42 +198,49 @@ public static class ProjectSync
                 link = new ProjectLink { Library = paths.Root, AssetId = a.Id, AssetPath = a.Path, InnerPath = a.InnerPath, Name = a.Name, Kind = a.Kind };
                 m.Links.Add(link);
             }
-            CopyInto(project, m, link, paths, cat, closureOf(a), exportBase, report, ct);
+            CopyInto(project, m, link, paths, cat, closureOf(a), exportBase, report, ct, app);
         }
         Save(project, m);
-        UnityExporter.RequestRefresh(project, report.WrittenRels);
+        if (app == ProjectApp.Unity) UnityExporter.RequestRefresh(project, report.WrittenRels);
         return report;
     }
 
     /// <summary>Puts back any copy that's missing from Unity and adds files a linked asset now needs. Never overwrites.</summary>
     public static SyncReport Sync(string project, ProjectManifest m, Func<string, (LibraryPaths Paths, Catalogue Cat)?> library,
         Func<AssetRecord, LibraryPaths, Catalogue, IReadOnlyCollection<AssetRecord>> closureOf,
-        string exportBase = "Assets/ThirdParty", CancellationToken ct = default)
+        string exportBase = "Assets/ThirdParty", CancellationToken ct = default, ProjectApp app = ProjectApp.Unity)
     {
         var report = new SyncReport();
         foreach (var link in m.Links)
         {
             ct.ThrowIfCancellationRequested();
             var lib = library(link.Library);
+            if (link.IsPack)
+            {
+                if (lib == null || !lib.Value.Cat.Packs.Any(p => p.Key.Equals(link.PackKey, StringComparison.OrdinalIgnoreCase)))
+                { report.Problems.Add($"{link.Name}: can't find this pack in its library ({link.Library})"); continue; }
+                CopyInto(project, m, link, lib.Value.Paths, lib.Value.Cat, PackFiles(lib.Value.Cat, link.PackKey!, app), exportBase, report, ct, app);
+                continue;
+            }
             var a = lib == null ? null : Resolve(link, lib.Value.Cat);
             if (lib == null || a == null) { report.Problems.Add($"{link.Name}: can't find it in its library ({link.Library})"); continue; }
             link.AssetId = a.Id; link.AssetPath = a.Path;
-            CopyInto(project, m, link, lib.Value.Paths, lib.Value.Cat, closureOf(a, lib.Value.Paths, lib.Value.Cat), exportBase, report, ct);
+            CopyInto(project, m, link, lib.Value.Paths, lib.Value.Cat, closureOf(a, lib.Value.Paths, lib.Value.Cat), exportBase, report, ct, app);
         }
         // Nothing linked: don't create the links file in a project that has none.
         if (m.Links.Count > 0 || File.Exists(ManifestPath(project))) Save(project, m);
-        UnityExporter.RequestRefresh(project, report.WrittenRels);
+        if (app == ProjectApp.Unity) UnityExporter.RequestRefresh(project, report.WrittenRels);
         return report;
     }
 
     private static void CopyInto(string project, ProjectManifest m, ProjectLink link, LibraryPaths paths, Catalogue cat,
-        IReadOnlyCollection<AssetRecord> closure, string exportBase, SyncReport report, CancellationToken ct)
+        IReadOnlyCollection<AssetRecord> closure, string exportBase, SyncReport report, CancellationToken ct, ProjectApp app = ProjectApp.Unity)
     {
         // A whole .unitypackage is unpacked entry by entry, so every file is tracked (and can be removed again).
         var expanded = closure.SelectMany(x => x.Kind == AssetKind.UnityPackage && !x.IsInContainer
             ? cat.Assets.Where(e => e.UnityGuid != null && e.Path.Equals(x.Path, StringComparison.OrdinalIgnoreCase))
-            : new[] { x }).ToList();
-        var r = UnityExporter.Export(expanded, cat, paths, project, exportBase, null, ct, requestRefresh: false);
+            : new[] { x }).DistinctBy(x => x.Id, StringComparer.OrdinalIgnoreCase).ToList();
+        var r = UnityExporter.Export(expanded, cat, paths, project, exportBase, null, ct, requestRefresh: false, app: app);
         report.WrittenRels.AddRange(r.Placed.Where(p => p.Written).Select(p => p.Rel));
         report.PackagesToOpen.AddRange(r.PackagesToOpen);
         foreach (var e in r.Errors) report.Problems.Add(e);
@@ -256,9 +313,9 @@ public static class ProjectSync
         return mats.Count;
     }
 
-    public static LinkStatus Status(string project, ProjectLink link, bool libraryHasIt, bool checkContents = false)
+    public static LinkStatus Status(string project, ProjectLink link, bool libraryHasIt, bool checkContents = false, string app = "Unity")
     {
-        var s = new LinkStatus();
+        var s = new LinkStatus { App = app };
         foreach (var c in link.Copies.Where(c => !c.Rel.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)))
         {
             var full = Path.Combine(project, c.Rel);
@@ -296,19 +353,22 @@ public static class ProjectSync
     /// <summary>Unlinks the plan's assets and moves their unedited, unshared copies (with .meta files) out of the Unity
     /// project into &lt;library&gt;/_ToDelete/Removed from &lt;project&gt;/&lt;time&gt;/. Nothing is deleted:
     /// <see cref="PutBack"/> undoes it, and emptying _ToDelete still needs the typed confirmation.</summary>
-    public static (int Moved, string Batch, List<string> Problems) Remove(string project, ProjectManifest m, RemovalPlan plan, LibraryPaths quarantineLibrary)
+    public static (int Moved, string Batch, List<string> Problems) Remove(string project, ProjectManifest m, RemovalPlan plan, LibraryPaths quarantineLibrary,
+        ProjectApp app = ProjectApp.Unity)
     {
         var problems = new List<string>();
         var batch = Path.Combine(quarantineLibrary.ToDeleteDir, "Removed from " + OrganisePlanner.Safe(LibraryEntry.DefaultName(project)), DateTime.Now.ToString("yyyy-MM-dd HHmmss"));
         var log = new List<RemovedFile>();
-        var assetsDir = Path.Combine(project, "Assets");
+        // Copies only ever come out of this folder (Unity: Assets, Unreal: Content, others: the project folder).
+        var assetsDir = ProjectApps.RemovalRoot(app, project);
         foreach (var rel in plan.ToMove)
         {
             foreach (var r in new[] { rel, rel + ".meta" })
             {
                 var from = Path.GetFullPath(Path.Combine(project, r));
                 if (!File.Exists(from)) continue;
-                if (!PathSafety.IsInside(from, assetsDir)) { problems.Add($"{r}: outside Assets, left alone"); continue; }
+                if (!PathSafety.IsInside(from, assetsDir) || Path.GetFileName(from).Equals(ManifestName, StringComparison.OrdinalIgnoreCase))
+                { problems.Add($"{r}: outside {Path.GetFileName(assetsDir)}, left alone"); continue; }
                 var to = Path.Combine(batch, r.Replace('/', Path.DirectorySeparatorChar));
                 try
                 {
@@ -364,7 +424,8 @@ public static class ProjectSync
         }
         var m = Load(log.Project);
         foreach (var l in log.Links)
-            if (!m.Links.Any(x => AppSettings.SamePath(x.Library, l.Library) && x.AssetId == l.AssetId)) m.Links.Add(l);
+            if (!m.Links.Any(x => AppSettings.SamePath(x.Library, l.Library) && x.AssetId == l.AssetId
+                                  && string.Equals(x.PackKey, l.PackKey, StringComparison.OrdinalIgnoreCase))) m.Links.Add(l);
         Save(log.Project, m);
         File.Move(Path.Combine(batch, RemovedLogName), Path.Combine(batch, RemovedLogName + ".done"));
         return (n, problems);

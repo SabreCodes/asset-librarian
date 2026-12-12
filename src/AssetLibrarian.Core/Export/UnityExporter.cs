@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AssetLibrarian.Core.Model;
 using AssetLibrarian.Core.Organising;
+using AssetLibrarian.Core.Projects;
 using AssetLibrarian.Core.Scanning;
 using SharpCompress.Archives;
 
@@ -94,11 +95,15 @@ public static class UnityExporter
     }
 
     public static ExportReport Export(IReadOnlyCollection<AssetRecord> assets, Catalogue cat, LibraryPaths paths, string project,
-        string exportBase = "Assets/ThirdParty", IProgress<ScanProgress>? progress = null, CancellationToken ct = default, bool requestRefresh = true)
+        string exportBase = "Assets/ThirdParty", IProgress<ScanProgress>? progress = null, CancellationToken ct = default, bool requestRefresh = true,
+        ProjectApp app = ProjectApp.Unity)
     {
-        if (!IsUnityProject(project)) throw new InvalidOperationException("That folder isn't a Unity project (it needs Assets and ProjectSettings folders).");
+        if (app == ProjectApp.Unity && !IsUnityProject(project)) throw new InvalidOperationException("That folder isn't a Unity project (it needs Assets and ProjectSettings folders).");
+        if (app != ProjectApp.Unity && !ProjectApps.IsProject(app, project)) throw new InvalidOperationException($"Can't find the {ProjectApps.Info(app).Name} project at {project}.");
+        var unity = app == ProjectApp.Unity;
         var report = new ExportReport();
         var packs = cat.PackIndex();
+        string Target(AssetRecord a) => ProjectApps.TargetFor(app, a, packs.GetValueOrDefault(a.PackKey), exportBase);
         int i = 0;
 
         // Loose files.
@@ -106,6 +111,7 @@ public static class UnityExporter
         {
             ct.ThrowIfCancellationRequested();
             progress?.Report(new ScanProgress("Copying", ++i, assets.Count, a.Path));
+            if (!ProjectApps.Accepts(app, a)) { report.Skipped.Add($"{a.Path} (not used by {ProjectApps.Info(app).Name})"); continue; }
             if (a.Kind is AssetKind.UnityPackage)
             {
                 if (HasCompanion(project))
@@ -117,10 +123,10 @@ public static class UnityExporter
                 continue;
             }
             if (a.Kind is AssetKind.Archive) { report.Skipped.Add($"{a.Path} (extract the zip first)"); continue; }
-            var rel = TargetFor(a, packs.GetValueOrDefault(a.PackKey), exportBase);
+            var rel = Target(a);
             CopyNoOverwrite(paths.Full(a.Path), Path.Combine(project, rel), rel, report, sourceId: a.Id);
             var meta = paths.Full(a.Path) + ".meta";
-            if (File.Exists(meta)) CopyNoOverwrite(meta, Path.Combine(project, rel + ".meta"), rel + ".meta", report, quiet: true, sourceId: a.Id);
+            if (unity && File.Exists(meta)) CopyNoOverwrite(meta, Path.Combine(project, rel + ".meta"), rel + ".meta", report, quiet: true, sourceId: a.Id);
         }
 
         // Entries inside .unitypackages: one pass per package.
@@ -128,6 +134,28 @@ public static class UnityExporter
         {
             ct.ThrowIfCancellationRequested();
             progress?.Report(new ScanProgress("Unpacking from " + Path.GetFileName(g.Key), i += g.Count(), assets.Count, g.Key));
+            if (!unity)
+            {
+                // Other apps: plain files (no .meta) in the Vendor/Pack/Type layout, each tracked by the asset it came from.
+                try
+                {
+                    var wanted = g.Where(a => ProjectApps.Accepts(app, a)).GroupBy(a => a.UnityGuid!, StringComparer.OrdinalIgnoreCase)
+                        .ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
+                    foreach (var a in g.Where(a => !ProjectApps.Accepts(app, a))) report.Skipped.Add($"{a.InnerPath ?? a.Name} (not used by {ProjectApps.Info(app).Name})");
+                    var rels = wanted.ToDictionary(kv => kv.Key, kv => Target(kv.Value), StringComparer.OrdinalIgnoreCase);
+                    var res = UnityPackageReader.ExtractPlain(paths.Full(g.Key), rels, project, ct);
+                    var byRel = wanted.GroupBy(kv => rels[kv.Key], StringComparer.OrdinalIgnoreCase).ToDictionary(x => x.Key, x => x.First().Value.Id, StringComparer.OrdinalIgnoreCase);
+                    report.Written.AddRange(res.Written);
+                    report.Skipped.AddRange(res.Skipped.Select(s => s + " (already in project)"));
+                    report.Placed.AddRange(res.Written.Select(w => new PlacedFile(w, true, byRel.GetValueOrDefault(w))));
+                    report.Placed.AddRange(res.Skipped.Select(w => new PlacedFile(w, false, byRel.GetValueOrDefault(w))));
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
+                {
+                    report.Errors.Add($"{g.Key}: {ex.Message}");
+                }
+                continue;
+            }
             try
             {
                 var res = UnityPackageReader.Extract(paths.Full(g.Key), g.Select(a => a.UnityGuid!).ToHashSet(StringComparer.OrdinalIgnoreCase), project, null, ct);
@@ -149,16 +177,17 @@ public static class UnityExporter
             try
             {
                 using var archive = ArchiveFactory.OpenArchive(paths.Full(g.Key));
-                var wanted = g.ToDictionary(a => a.InnerPath!, StringComparer.OrdinalIgnoreCase);
+                var wanted = g.GroupBy(a => a.InnerPath!, StringComparer.OrdinalIgnoreCase).ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
                 foreach (var e in archive.Entries.Where(e => !e.IsDirectory && e.Key != null))
                 {
                     if (!wanted.TryGetValue(e.Key!.Replace('\\', '/'), out var a)) continue;
-                    var rel = TargetFor(a, packs.GetValueOrDefault(a.PackKey), exportBase);
+                    if (!ProjectApps.Accepts(app, a)) { report.Skipped.Add($"{a.InnerPath} (not used by {ProjectApps.Info(app).Name})"); continue; }
+                    var rel = Target(a);
                     var dest = Path.Combine(project, rel);
                     if (File.Exists(dest)) { report.Skipped.Add(rel + " (already in project)"); report.Placed.Add(new PlacedFile(rel, false, a.Id)); continue; }
                     Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
                     using var src = e.OpenEntryStream();
-                    using var outFs = File.Create(dest);
+                    using var outFs = new FileStream(dest, FileMode.CreateNew);
                     src.CopyTo(outFs);
                     report.Written.Add(rel);
                     report.Placed.Add(new PlacedFile(rel, true, a.Id));
@@ -170,7 +199,7 @@ public static class UnityExporter
             }
         }
 
-        if (requestRefresh && report.Written.Count > 0)
+        if (unity && requestRefresh && report.Written.Count > 0)
             WriteInbox(project, new UnityInboxRequest { Type = "refresh", SelectPaths = report.Written.Where(w => w.StartsWith("Assets/") && !w.EndsWith(".meta")).Take(200).ToList() });
         return report;
     }

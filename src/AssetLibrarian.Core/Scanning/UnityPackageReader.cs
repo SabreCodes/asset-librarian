@@ -123,6 +123,27 @@ public static class UnityPackageReader
         return result;
     }
 
+    /// <summary>
+    /// Extracts assets as plain files (no .meta) to the paths given for each GUID, relative to <paramref name="root"/>
+    /// (for apps other than Unity). Existing files are never overwritten; they're returned as skipped.
+    /// </summary>
+    public static ExtractResult ExtractPlain(string packagePath, IReadOnlyDictionary<string, string> guidToRel, string root, CancellationToken ct = default)
+    {
+        var result = new ExtractResult();
+        var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        ForEachEntry(packagePath, (guid, part, data) =>
+        {
+            if (part != "asset" || !guidToRel.TryGetValue(guid, out var rel) || !done.Add(guid)) return;
+            var full = System.IO.Path.GetFullPath(System.IO.Path.Combine(root, rel));
+            if (!AssetLibrarian.Core.Model.PathSafety.IsInside(full, root)) throw new InvalidOperationException($"Path escapes the project: {rel}");
+            if (File.Exists(full)) { result.Skipped.Add(rel); return; }
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!);
+            using (var outFs = new FileStream(full, FileMode.CreateNew)) data.CopyTo(outFs);
+            result.Written.Add(rel);
+        }, ct);
+        return result;
+    }
+
     /// <summary>Extracts one asset's bytes to a temp file (for previews). Returns null if not found.</summary>
     public static string? ExtractToTemp(string packagePath, string guid, string extension, string tempDir)
     {
