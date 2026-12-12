@@ -31,6 +31,17 @@ public class ProjectSyncTests : IDisposable
     private static AssetRecord Get(Catalogue c, string name) => c.Assets.Single(a => a.Name == name);
 
     [Fact]
+    public void Putting_back_with_nothing_sent_writes_nothing_into_the_project()
+    {
+        var (paths, cat, rel) = Setup();
+        var before = Directory.EnumerateFileSystemEntries(Proj, "*", SearchOption.AllDirectories).ToList();
+        var r = ProjectSync.Sync(Proj, ProjectSync.Load(Proj), lib => (paths, cat), (a, _, c) => ProjectSync.Needs(a, c, rel));
+        Assert.Equal(0, r.Written);
+        Assert.False(File.Exists(ProjectSync.ManifestPath(Proj)));
+        Assert.Equal(before, Directory.EnumerateFileSystemEntries(Proj, "*", SearchOption.AllDirectories).ToList());
+    }
+
+    [Fact]
     public void Link_copies_needed_files_and_records_them()
     {
         var (paths, cat, rel) = Setup();

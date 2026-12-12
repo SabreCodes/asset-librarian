@@ -63,7 +63,7 @@ public static class ProjectAvailability
 
     /// <summary>
     /// Ids of the library assets the project already has (linked assets and the files copied in with them), and of those
-    /// whose copies were recorded but are no longer in the project (deleted in Unity: Sync puts them back). Only checks
+    /// whose copies were recorded but are no longer in the project (deleted in Unity: Put back missing files restores them). Only checks
     /// that the files exist; nothing is written. Without a project folder every recorded copy counts as there.
     /// </summary>
     public static (HashSet<string> Sent, HashSet<string> Missing) SentIds(ProjectManifest m, string library, string? project)
@@ -99,7 +99,7 @@ public static class ProjectAvailability
         md.AppendLine($"# {p.Name}: assets it can use").AppendLine();
         md.AppendLine("Written by Asset Librarian. Everything in the libraries, vendors and packs linked to this project. These are **lists**, never the files:");
         md.AppendLine("an asset marked `Available` is in the library but not in the project yet, so ask for it to be sent (Asset Librarian > Library > Add to project).");
-        md.AppendLine("`Sent` means it is already in the project. `Missing` means it was sent but its files are gone from the project (Asset Librarian > Projects > Sync puts them back).").AppendLine();
+        md.AppendLine("`Sent` means it is already in the project. `Missing` means it was sent but its files are gone from the project (Asset Librarian > Projects > Put back missing files restores them).").AppendLine();
         md.AppendLine("**Check the licence before using anything.** Packs with a `licence_warning` may not be usable in a game you sell.").AppendLine();
         md.AppendLine("Linked to this project:");
         foreach (var s in p.Available) md.AppendLine("- " + Describe(s, libraryName));

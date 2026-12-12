@@ -268,7 +268,7 @@
         </pages:ToolPage>
 
         <pages:ToolPage x:Name="UnityPage" Glyph="🎮" Title="Projects" IsVisible="False"
-                        Description="Link library assets to a Unity project. The files stay in your library; the app copies each one (with its textures and materials) into the project and remembers exactly which files it put there. Sync puts back anything missing. Removing an asset takes the app's copies out of Unity again, after a warning, and they go to _ToDelete so you can put them back. To let your AI agent know what a project could use without copying anything, link libraries, vendors or packs under Available to this project.">
+                        Description="Link library assets to a Unity project. The files stay in your library; the app copies each one (with its textures and materials) into the project and remembers exactly which files it put there. Put back missing files restores any that were deleted in Unity. Removing an asset takes the app's copies out of Unity again, after a warning, and they go to _ToDelete so you can put them back. To let your AI agent know what a project could use without copying anything, link libraries, vendors or packs under Available to this project.">
           <pages:ToolPage.Actions>
             <StackPanel Spacing="12">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -330,14 +330,15 @@
               <TextBlock Text="{Binding AvailableWarning}" IsVisible="{Binding AvailableWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                          TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
               <TextBlock Text="{Binding ProjectSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="accent" Command="{Binding SyncProjectCommand}" ToolTip.Tip="Copy in anything missing. Never overwrites a file."><TextBlock Text="🔄 Sync" /></Button>
+              <WrapPanel ItemSpacing="8" LineSpacing="8">
+                <Button Classes="accent" Command="{Binding SyncCommand}" ToolTip.Tip="Upload the AI lists (what each project uses and can use) to your GitHub. Lists only, never files. Nothing is copied into the project."><TextBlock Text="☁ Sync AI catalogue" /></Button>
+                <Button Command="{Binding SyncProjectCommand}" ToolTip.Tip="For assets already sent to this project: copies back any of their files that were deleted in Unity. Never overwrites a file."><TextBlock Text="🔄 Put back missing files" /></Button>
                 <Button Command="{Binding TickAllLinksCommand}"><TextBlock Text="☑ Tick all" /></Button>
                 <Button Command="{Binding AskRemoveFromProjectCommand}"><TextBlock Text="➖ Remove ticked from project…" /></Button>
                 <Button Command="{Binding PutBackRemovalCommand}" IsEnabled="{Binding CanPutBack}" ToolTip.Tip="Undo the last removal from this project"><TextBlock Text="↩ Put back last removal" /></Button>
-                <TextBlock Text="Sort by" VerticalAlignment="Center" Margin="12,0,0,0" />
-                <ComboBox ItemsSource="{Binding LinkSortChoices}" SelectedItem="{Binding LinkSort}" MinWidth="170" />
-              </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="Sort by" VerticalAlignment="Center" Margin="4,0,0,0" />
+                <ComboBox ItemsSource="{Binding LinkSortChoices}" SelectedItem="{Binding LinkSort}" MinWidth="170" /></StackPanel>
+              </WrapPanel>
               <ui:InfoBar Severity="Warning" IsOpen="{Binding RemovalPending}" IsClosable="False" Title="Remove from project" Message="{Binding RemovalText}">
                 <ui:InfoBar.ActionButton>
                   <StackPanel Orientation="Horizontal" Spacing="8">
