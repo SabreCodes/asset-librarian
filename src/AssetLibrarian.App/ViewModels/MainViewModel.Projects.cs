@@ -261,19 +261,30 @@ public partial class MainViewModel
     }
 
     /// <summary>Sends every file of a pack that the project's app uses, as one link (Projects lists it as the pack). Never overwrites.</summary>
-    public async Task SendPack(PackCard card, ProjectEntry target)
+    public Task SendPack(PackCard card, ProjectEntry target) => SendPacks(new[] { card }, target);
+
+    /// <summary>Sends several whole packs to one project, one link each, in one go. Never overwrites.</summary>
+    public async Task SendPacks(IReadOnlyList<PackCard> cards, ProjectEntry target)
     {
         var app = target.App; var appName = ProjectApps.Info(app).Name;
         var project = target.UnityPath;
         if (project == null || !ProjectApps.IsProject(app, project)) { Status = $"Can't find the {appName} project at {project}. Has the folder moved?"; return; }
-        if (card.View.Catalogue is not { } cat) return;
-        await RunBusy($"Sending {card.Info.Name} to {target.Name}", async ct =>
+        var send = cards.Where(c => c.View.Catalogue != null).ToList();
+        if (send.Count == 0) return;
+        var what = send.Count == 1 ? send[0].Info.Name : $"{send.Count} packs";
+        await RunBusy($"Sending {what} to {target.Name}", async ct =>
         {
             var m = ProjectSync.Load(project);
-            var r = await Task.Run(() => ProjectSync.LinkPack(project, m, card.View.Paths, cat, card.Info, Settings.UnityExportBase, ct, app), ct);
-            Status = $"Sent {card.Info.Name} to {target.Name}: {r.Written:N0} file(s) copied into {appName}" +
-                     (r.AlreadyThere > 0 ? $", {r.AlreadyThere:N0} already there (never overwritten)" : "") +
-                     (r.Problems.Count > 0 ? $". {r.Problems.Count} problem(s): {r.Problems[0]}" : app == ProjectApp.Unity ? ". Switch to Unity and it imports them." : $". {ProjectApps.Info(app).HowToUse}");
+            int written = 0, there = 0; var problems = new List<string>();
+            foreach (var card in send)
+            {
+                ct.ThrowIfCancellationRequested();
+                var r = await Task.Run(() => ProjectSync.LinkPack(project, m, card.View.Paths, card.View.Catalogue!, card.Info, Settings.UnityExportBase, ct, app), ct);
+                written += r.Written; there += r.AlreadyThere; problems.AddRange(r.Problems.Select(x => $"{card.Info.Name}: {x}"));
+            }
+            Status = $"Sent {what} to {target.Name}: {written:N0} file(s) copied into {appName}" +
+                     (there > 0 ? $", {there:N0} already there (never overwritten)" : "") +
+                     (problems.Count > 0 ? $". {problems.Count} problem(s): {problems[0]}" : app == ProjectApp.Unity ? ". Switch to Unity and it imports them." : $". {ProjectApps.Info(app).HowToUse}");
         });
         if (SelectedProject == target) LoadProjectLinks();
     }

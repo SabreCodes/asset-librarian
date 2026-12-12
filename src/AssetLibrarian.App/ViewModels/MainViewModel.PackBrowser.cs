@@ -9,7 +9,7 @@ using AssetLibrarian.Core.Scanning;
 namespace AssetLibrarian.App.ViewModels;
 
 /// <summary>One pack in the pack browser grid.</summary>
-public sealed class PackCard
+public sealed partial class PackCard : ObservableObject
 {
     public PackCard(PackInfo info, LibraryView view, AssetItem? cover, string counts)
     {
@@ -28,6 +28,10 @@ public sealed class PackCard
     public System.Windows.Input.ICommand? DeleteCommand { get; init; }
     public System.Windows.Input.ICommand? OpenCommand { get; init; }
     public string Glyph => Info.Domain switch { "3D" => "🧊", "Audio" => "🔊", "VFX" => "✨", "2D" => "🖼", _ => "📦" };
+    /// <summary>Picked with Ctrl+click or Shift+click, for opening or sending several packs at once.</summary>
+    [ObservableProperty] private bool _isSelected;
+    /// <summary>Library and pack key: stays the same when the cards are made again.</summary>
+    public string SelectionKey => View.Paths.Root + "|" + Info.Key;
 }
 
 /// <summary>The Packs page: every pack as a card; clicking one shows its assets in Library.</summary>
@@ -109,6 +113,7 @@ public partial class MainViewModel
                 if (PacksNeedingLicenceOnly && !card.NeedsLicence) continue;
                 if (PackSearch.Length > 0 && !PackSearch.Split(' ', StringSplitOptions.RemoveEmptyEntries)
                         .All(w => (p.Name + " " + p.Vendor + " " + p.Licence + " " + p.Origin).Contains(w, StringComparison.OrdinalIgnoreCase))) continue;
+                card.IsSelected = _pickedPacks.Contains(card.SelectionKey);
                 PackCards.Add(card);
             }
         }
@@ -121,7 +126,101 @@ public partial class MainViewModel
         }
         PackBrowserSummary = total == 0 ? "No packs yet. Import some, or scan your library."
             : $"{PackCards.Count:N0} of {total:N0} packs" + (unlicensed > 0 ? $" · {unlicensed:N0} still need a licence" : " · every pack has a licence");
+        // Picks that are now hidden by the search stay picked but don't count: what you see is what you act on.
+        OnPickedPacksChanged();
     }
+
+    // ---------- Picking several packs (Ctrl+click, Shift+click) ----------
+
+    /// <summary>Picked packs by <see cref="PackCard.SelectionKey"/>, kept when the cards are made again (search, sort).</summary>
+    private readonly HashSet<string> _pickedPacks = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Where a Shift+click range starts: the last card clicked with Ctrl or Shift.</summary>
+    private string? _pickAnchor;
+
+    public List<PackCard> PickedPackCards => PackCards.Where(c => c.IsSelected).ToList();
+    public int PickedPackCount => PackCards.Count(c => c.IsSelected);
+    public bool HasPickedPacks => PickedPackCount > 0;
+    public string PickedPacksText => PickedPackCount == 1 ? "1 pack selected" : $"{PickedPackCount:N0} packs selected";
+
+    private void OnPickedPacksChanged()
+    {
+        OnPropertyChanged(nameof(PickedPackCount)); OnPropertyChanged(nameof(HasPickedPacks)); OnPropertyChanged(nameof(PickedPacksText));
+    }
+
+    /// <summary>Ctrl+click: adds the card to the picked packs, or takes it out.</summary>
+    public void TogglePick(PackCard card)
+    {
+        card.IsSelected = !card.IsSelected;
+        if (card.IsSelected) _pickedPacks.Add(card.SelectionKey); else _pickedPacks.Remove(card.SelectionKey);
+        _pickAnchor = card.SelectionKey;
+        OnPickedPacksChanged();
+    }
+
+    /// <summary>Shift+click: picks every card from the last one clicked to this one (as shown, in the current order).</summary>
+    public void PickRange(PackCard card)
+    {
+        var to = PackCards.IndexOf(card);
+        var from = _pickAnchor == null ? -1 : PackCards.ToList().FindIndex(c => c.SelectionKey.Equals(_pickAnchor, StringComparison.OrdinalIgnoreCase));
+        if (from < 0) from = to;
+        for (int i = Math.Min(from, to); i <= Math.Max(from, to); i++)
+        {
+            PackCards[i].IsSelected = true;
+            _pickedPacks.Add(PackCards[i].SelectionKey);
+        }
+        _pickAnchor ??= card.SelectionKey;
+        OnPickedPacksChanged();
+    }
+
+    [RelayCommand]
+    public void ClearPackPicks()
+    {
+        foreach (var c in PackCards) c.IsSelected = false;
+        _pickedPacks.Clear();
+        _pickAnchor = null;
+        OnPickedPacksChanged();
+    }
+
+    [RelayCommand] private void OpenPickedPacks() => OpenPacks(PickedPackCards);
+
+    // ---------- Several packs open in Library ----------
+
+    /// <summary>Packs shown together in Library (library root + "|" + pack key), or null for the usual one pack or all.</summary>
+    private HashSet<string>? _openPacks;
+    [ObservableProperty] private string _openPacksText = "";
+    public bool HasOpenPacks => _openPacks != null;
+    public string PackButtonLabel => _openPacks != null ? $"{_openPacks.Count} packs" : SelectedPack?.Label ?? "All packs";
+
+    /// <summary>Opens several packs at once: Library lists all their files together. One pack opens the usual way.</summary>
+    public void OpenPacks(IReadOnlyList<PackCard> cards)
+    {
+        if (cards.Count == 0) return;
+        if (cards.Count == 1) { OpenPack(cards[0]); return; }
+        if (!string.IsNullOrEmpty(PackFilter)) PackFilter = "";
+        SearchText = "";
+        // Library, unless none of them has any library files (only source files): then the Source page.
+        var source = cards.All(c => !c.View.PacksWithLibraryFiles.Contains(c.Info.Key) && c.View.PacksWithSource.Contains(c.Info.Key));
+        _openPacks = cards.Select(c => c.SelectionKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        OpenPacksText = "Showing " + string.Join(", ", cards.Select(c => c.Info.Name).Take(6)) + (cards.Count > 6 ? $" and {cards.Count - 6} more" : "");
+        _refreshingPacks = true;
+        try { SelectedPack = Packs.FirstOrDefault(); }
+        finally { _refreshingPacks = false; }
+        if (SourceMode != source) SourceMode = source; // rebuilds the list
+        OnOpenPacksChanged();
+        ApplyFilter();
+        Ui?.Navigate(source ? "source" : "library");
+    }
+
+    [RelayCommand]
+    public void CloseOpenPacks()
+    {
+        if (_openPacks == null) return;
+        _openPacks = null;
+        OpenPacksText = "";
+        OnOpenPacksChanged();
+        ApplyFilter();
+    }
+
+    private void OnOpenPacksChanged() { OnPropertyChanged(nameof(HasOpenPacks)); OnPropertyChanged(nameof(PackButtonLabel)); }
 
     /// <summary>
     /// Opens a pack: Library shows just its assets, or the Source page when all it has is source files (a .blend, a
@@ -131,6 +230,7 @@ public partial class MainViewModel
     private void OpenPack(PackCard? card)
     {
         if (card == null) return;
+        if (_openPacks != null) { _openPacks = null; OpenPacksText = ""; OnOpenPacksChanged(); }
         var key = card.Info.Key;
         var page = card.View.PacksWithLibraryFiles.Contains(key) || !card.View.PacksWithSource.Contains(key) ? "library" : "source";
         if (!string.IsNullOrEmpty(PackFilter)) PackFilter = "";

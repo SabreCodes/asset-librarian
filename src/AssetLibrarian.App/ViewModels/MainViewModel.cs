@@ -525,6 +525,9 @@ public partial class MainViewModel : ObservableObject
     }
     partial void OnSelectedPackChanged(PackItem? value)
     {
+        // Picking a pack in the menu ends "several packs open" (the menu is one pack or all).
+        if (!_refreshingPacks && _openPacks != null) { _openPacks = null; OpenPacksText = ""; OnOpenPacksChanged(); }
+        OnPropertyChanged(nameof(PackButtonLabel));
         LoadPackEditor(value is { Parked: false } ? value.Info : null);
         if (!_refreshingPacks) ApplyFilter();
     }
@@ -708,7 +711,8 @@ public partial class MainViewModel : ObservableObject
 
     private sealed record FilterView(LibraryView View, AssetRecord[] Assets, AssetRecord[] BlendSources, Dictionary<string, PackInfo> Packs);
     private sealed record FilterInput(List<FilterView> Views, string[] Words, bool KindSet, AssetKind Kind, bool Tiles, bool ModelsOnly,
-        bool SourceMode, PackInfo? Pack, LibraryView? PackView, FileSort Sort, Dictionary<string, bool> Choices, Dictionary<string, FileSort> Sorts);
+        bool SourceMode, PackInfo? Pack, LibraryView? PackView, FileSort Sort, Dictionary<string, bool> Choices, Dictionary<string, FileSort> Sorts,
+        HashSet<string>? Packs = null);
     private sealed record FilterResult(List<AssetItem> Items, string Count);
 
     /// <summary>Everything the list depends on, copied, so the search can run in the background while the app carries on.</summary>
@@ -721,7 +725,8 @@ public partial class MainViewModel : ObservableObject
             kindSet, kindSet ? Enum.Parse<AssetKind>(SelectedKind) : AssetKind.Other,
             ShowTiles, BaseAssetsOnly, SourceMode, SelectedPack?.Info, SelectedPack?.View, ListSorting.Parse(SortBy),
             new Dictionary<string, bool>(_packageChoice, StringComparer.OrdinalIgnoreCase),
-            new Dictionary<string, FileSort>(_packageSort, StringComparer.OrdinalIgnoreCase));
+            new Dictionary<string, FileSort>(_packageSort, StringComparer.OrdinalIgnoreCase),
+            _openPacks == null ? null : new HashSet<string>(_openPacks, StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>Works out the rows of the list. Touches nothing on screen, so it can run in the background.</summary>
@@ -740,11 +745,13 @@ public partial class MainViewModel : ObservableObject
         {
             ct.ThrowIfCancellationRequested();
             var v = fv.View;
-            if (f.PackView is { } pv && pv != v) continue;
+            if (f.Packs == null && f.PackView is { } pv && pv != v) continue;
+            var root = v.Paths.Root + "|";
             // One pass over the files, no intermediate lists: it runs over every file of the library on each search.
             void Consider(AssetRecord a)
             {
-                if (f.Pack is { } pi && !a.PackKey.Equals(pi.Key, StringComparison.OrdinalIgnoreCase)) return;
+                if (f.Packs != null) { if (!f.Packs.Contains(root + a.PackKey)) return; }
+                else if (f.Pack is { } pi && !a.PackKey.Equals(pi.Key, StringComparison.OrdinalIgnoreCase)) return;
                 if (!a.IsInContainer && a.Kind is AssetKind.UnityPackage or AssetKind.Archive) { packagesAt.TryAdd(PackageKey(v, a.Path), a); if (single == null) viewOf[a] = fv; }
                 // Tiles show packages as one tile each; the list opens them.
                 if (f.Tiles && a.IsInContainer) return;
