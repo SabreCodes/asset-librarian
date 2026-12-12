@@ -220,6 +220,14 @@ public partial class MainViewModel
         ApplyFilter();
     }
 
+    /// <summary>Another library (or all of them) is being shown: packs opened together belong to the old one, so drop them
+    /// (otherwise the list would stay empty). Also drops picks on the Packs page for the same reason.</summary>
+    private void ResetOpenPacks()
+    {
+        if (_openPacks != null) { _openPacks = null; OpenPacksText = ""; OnOpenPacksChanged(); }
+        _pickedPacks.Clear(); _pickAnchor = null;
+    }
+
     private void OnOpenPacksChanged() { OnPropertyChanged(nameof(HasOpenPacks)); OnPropertyChanged(nameof(PackButtonLabel)); }
 
     /// <summary>

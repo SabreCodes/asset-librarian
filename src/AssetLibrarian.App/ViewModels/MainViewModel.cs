@@ -132,7 +132,7 @@ public partial class MainViewModel : ObservableObject
                      && (Settings.LibraryRoot == null || !AppSettings.SamePath(importInto, Settings.LibraryRoot));
         var open = other ? importInto : Settings.LibraryRoot;
         if (open != null) { if (!await OpenLibraryAsync(open, makeMain: !other)) return; }
-        else { _views.Clear(); Paths = null; Catalogue = null; RefreshLibraryChoices(); AfterCatalogueChanged(); }
+        else { ResetOpenPacks(); _views.Clear(); Paths = null; Catalogue = null; RefreshLibraryChoices(); AfterCatalogueChanged(); }
         switch (next)
         {
             case "import":
@@ -214,7 +214,7 @@ public partial class MainViewModel : ObservableObject
 
     private void ShowLibrary(LibraryEntry entry, LibraryView view, string? error)
     {
-        _views.Clear();
+        ResetOpenPacks(); _views.Clear();
         _views.Add(view);
         Paths = view.Paths;
         Catalogue = view.Catalogue;
@@ -252,7 +252,7 @@ public partial class MainViewModel : ObservableObject
 
     private void ShowAllLibraries(List<LibraryView> views, string? error)
     {
-        _views.Clear();
+        ResetOpenPacks(); _views.Clear();
         _views.AddRange(views);
         foreach (var v in _views) v.ShowName = true;
         Paths = null; Catalogue = null;
@@ -330,7 +330,7 @@ public partial class MainViewModel : ObservableObject
         Settings.Save();
         Status = $"Removed '{e.Name}' from the list. Nothing on disk was touched; add it again any time.";
         if (Settings.Libraries.Count > 0) OpenLibrary(Settings.Libraries[0].Root);
-        else { _views.Clear(); Paths = null; Catalogue = null; LibraryRoot = "(no library chosen)"; Settings.LibraryRoot = null; Settings.Save(); RefreshLibraryChoices(); AfterCatalogueChanged(); }
+        else { ResetOpenPacks(); _views.Clear(); Paths = null; Catalogue = null; LibraryRoot = "(no library chosen)"; Settings.LibraryRoot = null; Settings.Save(); RefreshLibraryChoices(); AfterCatalogueChanged(); }
     }
 
     /// <summary>
