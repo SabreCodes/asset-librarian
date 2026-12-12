@@ -10,6 +10,12 @@ using Xunit;
 namespace AssetLibrarian.Tests;
 
 /// <summary>Tools > Licences from a web page: saved verbatim and dated, never overwritten, restrictions only from the user's ticks.</summary>
+/// <summary>Runs alone: SavedLicences keeps the library being worked on in one shared field (ByName looks there), and imports
+/// in other test classes switch it, so in parallel a test could read another test's library.</summary>
+[CollectionDefinition(nameof(SavedLicencesTests), DisableParallelization = true)]
+public class SavedLicencesCollection { }
+
+[Collection(nameof(SavedLicencesTests))]
 public class SavedLicencesTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "al-saved-" + Guid.NewGuid().ToString("N"));
