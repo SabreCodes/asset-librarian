@@ -60,6 +60,10 @@ public class ProjectAvailabilityTests : IDisposable
     {
         var cat = Cat();
         var p = new ProjectEntry { Name = "Game", UnityPath = Proj, Available = { new() { Library = Lib } } };
+        var dir = Path.Combine(Proj, "Assets", "ThirdParty", "Kenney", "Cars");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "Car.fbx"), "x");
+        File.WriteAllText(Path.Combine(dir, "Paint.png"), "x");
         var files = ProjectAvailability.Files(p, SentCar(), _ => cat, _ => "Main");
         var cars = files["available/files/Main__3D_Kenney_Cars.csv"];
         Assert.Contains("Car.fbx,Model,.fbx,Sent,", cars);
@@ -72,6 +76,25 @@ public class ProjectAvailabilityTests : IDisposable
         Assert.Contains("Castle", files["available/README.md"]);
         Assert.Contains("⚠", files["available/README.md"]);
         Assert.Contains("These terms don't allow commercial use", files["available/files/Main__3D_Someone_Castle.csv"]);
+    }
+
+    [Fact]
+    public void A_copy_deleted_in_Unity_is_listed_as_missing_not_sent()
+    {
+        var cat = Cat();
+        var p = new ProjectEntry { Name = "Game", UnityPath = Proj, Available = { new() { Library = Lib, Vendor = "Kenney" } } };
+        var dir = Path.Combine(Proj, "Assets", "ThirdParty", "Kenney", "Cars");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "Car.fbx"), "x"); // Paint.png was deleted inside Unity
+        var cars = ProjectAvailability.Files(p, SentCar(), _ => cat, _ => "Main")["available/files/Main__3D_Kenney_Cars.csv"];
+        Assert.Contains("Car.fbx,Model,.fbx,Sent,", cars);
+        Assert.Contains("Paint.png,Model,.fbx,Missing,", cars);
+        var (sent, missing) = ProjectAvailability.SentIds(SentCar(), Lib, Proj);
+        Assert.Equal(new[] { "car" }, sent);
+        Assert.Equal(new[] { "paint" }, missing);
+        // Everything gone: the linked asset itself is missing too.
+        File.Delete(Path.Combine(dir, "Car.fbx"));
+        Assert.Contains("Car.fbx,Model,.fbx,Missing,", ProjectAvailability.Files(p, SentCar(), _ => cat, _ => "Main")["available/files/Main__3D_Kenney_Cars.csv"]);
     }
 
     [Fact]
