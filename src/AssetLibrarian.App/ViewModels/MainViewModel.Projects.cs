@@ -188,9 +188,9 @@ public partial class MainViewModel
         }
         var problems = ProjectLinks.Count(i => i.HasProblem);
         ProjectSummary = ProjectLinks.Count == 0
-            ? "Nothing linked yet. In Library, select assets and click 🎮 Add to project."
+            ? "Nothing sent to this project yet, so no files were copied into it. To send some, select assets in Library and click 🎮 Add to project."
             : $"{ProjectLinks.Count} linked asset(s), {ProjectLinks.Sum(i => i.Status.Present)} file(s) in Unity" +
-              (problems > 0 ? $". {problems} need attention: click Sync to put missing files back." : ". Everything is in place.");
+              (problems > 0 ? $". {problems} need attention: click Put back missing files." : ". Everything is in place.");
         CanPutBack = Settings.Libraries.Any(l => Directory.Exists(l.Root) && ProjectSync.RemovalBatches(new LibraryPaths(l.Root))
             .Any(b => b.Contains("Removed from " + Core.Organising.OrganisePlanner.Safe(LibraryEntry.DefaultName(project)), StringComparison.OrdinalIgnoreCase)));
     }
@@ -264,9 +264,14 @@ public partial class MainViewModel
     private async Task SyncProject()
     {
         var project = SelectedProject?.UnityPath;
-        if (project == null || _manifest == null) return;
+        if (project == null || _manifest == null) { Status = "Pick a Unity project first."; return; }
+        if (_manifest.Links.Count == 0)
+        {
+            Status = "Nothing has been sent to this project, so there are no files to put back. To update the AI list, click ☁ Sync AI catalogue.";
+            return;
+        }
         var m = _manifest;
-        await RunBusy("Syncing " + SelectedProject!.Name, async ct =>
+        await RunBusy("Putting back missing files in " + SelectedProject!.Name, async ct =>
         {
             var cache = new Dictionary<string, LibraryView?>(StringComparer.OrdinalIgnoreCase);
             var r = await Task.Run(() => ProjectSync.Sync(project, m,

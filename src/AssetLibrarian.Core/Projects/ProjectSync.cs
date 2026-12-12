@@ -56,7 +56,7 @@ public sealed class LinkStatus
     public string Text => State switch
     {
         LinkState.NotInLibrary => "Can't find it in the library any more",
-        LinkState.MissingInUnity => $"{Missing} file(s) missing in Unity — Sync puts them back",
+        LinkState.MissingInUnity => $"{Missing} file(s) missing in Unity — Put back missing files restores them",
         LinkState.ChangedInUnity => $"In Unity ({Changed} file(s) edited there, they're kept as they are)",
         _ => $"In Unity ({Present} file(s))",
     };
@@ -170,7 +170,8 @@ public static class ProjectSync
             link.AssetId = a.Id; link.AssetPath = a.Path;
             CopyInto(project, m, link, lib.Value.Paths, lib.Value.Cat, closureOf(a, lib.Value.Paths, lib.Value.Cat), exportBase, report, ct);
         }
-        Save(project, m);
+        // Nothing linked: don't create the links file in a project that has none.
+        if (m.Links.Count > 0 || File.Exists(ManifestPath(project))) Save(project, m);
         UnityExporter.RequestRefresh(project, report.WrittenRels);
         return report;
     }
