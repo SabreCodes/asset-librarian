@@ -31,17 +31,29 @@
         </StackPanel>
       </ui:InfoBar.ActionButton>
     </ui:InfoBar>
+    <Border DockPanel.Dock="Top" Classes="card" Padding="12,6" Margin="0,0,0,10" IsVisible="{Binding HasPickedPacks}">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="{Binding PickedPacksText}" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0" />
+        <Button Command="{Binding OpenPickedPacksCommand}" ToolTip.Tip="Show the files of all these packs together in Library"><TextBlock Text="📂 Open together" /></Button>
+        <DropDownButton x:Name="SendPickedButton" ToolTip.Tip="Send all these packs to one of your projects">
+          <TextBlock Text="📤 Send to" />
+          <DropDownButton.Flyout><MenuFlyout /></DropDownButton.Flyout>
+        </DropDownButton>
+        <Button Command="{Binding ClearPackPicksCommand}" ToolTip.Tip="Unpick them all (Esc does the same)"><TextBlock Text="✕ Clear" /></Button>
+        <TextBlock Text="Ctrl+click adds or removes a pack, Shift+click picks a run of packs." Classes="dim" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
+      </StackPanel>
+    </Border>
     <Panel>
-      <ScrollViewer>
+      <ScrollViewer x:Name="CardScroller">
         <ItemsControl x:Name="Cards" ItemsSource="{Binding PackCards}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate><WrapPanel ItemSpacing="12" LineSpacing="12" /></ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <Button Classes="packcard" Width="230" Padding="0" HorizontalContentAlignment="Stretch"
+              <Button Classes="packcard" Classes.picked="{Binding IsSelected}" Width="230" Padding="0" HorizontalContentAlignment="Stretch"
                       Command="{Binding $parent[UserControl].DataContext.OpenPackCommand}" CommandParameter="{Binding}"
-                      ToolTip.Tip="Show this pack's assets in Library. Right-click for more: show in folder, edit details, delete.">
+                      ToolTip.Tip="Show this pack's assets in Library. Ctrl+click or Shift+click picks several packs. Right-click for more: send to a project, show in folder, edit details, delete.">
                 <StackPanel>
                   <Border Classes="well" Height="150" CornerRadius="6,6,0,0">
                     <Panel>

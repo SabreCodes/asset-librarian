@@ -50,7 +50,7 @@
           <DropDownButton.Content>
             <StackPanel Orientation="Horizontal" Spacing="6">
               <TextBlock Text="📦" />
-              <TextBlock Text="{Binding SelectedPack.Label, FallbackValue=All packs}" TextTrimming="CharacterEllipsis" MaxWidth="250" />
+              <TextBlock Text="{Binding PackButtonLabel}" TextTrimming="CharacterEllipsis" MaxWidth="250" />
             </StackPanel>
           </DropDownButton.Content>
           <DropDownButton.Flyout>
@@ -84,6 +84,9 @@
             </Flyout>
           </DropDownButton.Flyout>
         </DropDownButton>
+        <Button Command="{Binding CloseOpenPacksCommand}" IsVisible="{Binding HasOpenPacks}" ToolTip.Tip="{Binding OpenPacksText}">
+          <TextBlock Text="✕ Back to all packs" />
+        </Button>
         <ComboBox ItemsSource="{Binding KindFilters}" SelectedItem="{Binding SelectedKind}" Width="160" ToolTip.Tip="Kind of file" />
         <ComboBox ItemsSource="{Binding SortChoices}" SelectedItem="{Binding SortBy}" Width="210" ToolTip.Tip="Sort by. Files inside a package are sorted the same way." />
         <ToggleButton IsChecked="{Binding BaseAssetsOnly}" ToolTip.Tip="On: list only 3D models (.fbx, .obj, .blend...) and the packages they came in. A model's textures and materials are in its Related list. Off: list every file.">

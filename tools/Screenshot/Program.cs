@@ -628,6 +628,66 @@ if (args[0] == "sendapps")
     return 0;
 }
 
+// "multipacks <outDir> <workDir>": Ctrl+click and Shift+click several packs, open them together in Library, and the one
+// check before sending them all (with each restricted pack listed in red).
+if (args[0] == "multipacks")
+{
+    var work = args[2];
+    var root = Path.Combine(work, "Library");
+    foreach (var (pack, files) in new[] {
+        ("3D/Kenney/Cars", new[] { "Models/Car.obj", "Textures/Paint.png" }),
+        ("3D/Kenney/Trees", new[] { "Models/Oak.obj", "Models/Pine.obj" }),
+        ("3D/Someone/Castle", new[] { "Models/Tower.obj", "Models/Wall.obj" }),
+        ("Audio/Someone/Bells", new[] { "Bell.wav" }) })
+        foreach (var f in files) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, pack, f))!); File.WriteAllText(Path.Combine(root, pack, f), f.EndsWith(".obj") ? "v 0 0 0\n" : "x"); }
+    var game = Path.Combine(work, "My Game");
+    Directory.CreateDirectory(Path.Combine(game, "Assets")); Directory.CreateDirectory(Path.Combine(game, "ProjectSettings"));
+    var mvm = new MainViewModel();
+    var mw = new MainWindow { DataContext = mvm, Width = 1500, Height = 950 };
+    mw.Show();
+    mvm.OpenLibrary(root);
+    if (mvm.Assets.Count == 0) { mvm.ScanCommand.Execute(null); Pump(4000); }
+    mvm.Settings.Projects.RemoveAll(x => x.Name == "My Game");
+    mvm.Settings.Projects.Add(new AssetLibrarian.Core.Model.ProjectEntry { Name = "My Game", UnityPath = game });
+    typeof(MainViewModel).GetMethod("RefreshProjectChoices", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(mvm, null);
+    mw.Navigate("packs");
+    Pump(1500);
+    var cards = mw.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Where(b => b.Classes.Contains("packcard")).ToList();
+    void Click(Avalonia.Controls.Control c, Avalonia.Input.RawInputModifiers mods)
+    {
+        var at = c.TranslatePoint(new Point(40, 40), mw) ?? new Point();
+        mw.MouseDown(at, Avalonia.Input.MouseButton.Left, mods);
+        mw.MouseUp(at, Avalonia.Input.MouseButton.Left, mods);
+        Pump(400);
+    }
+    Click(cards[0], Avalonia.Input.RawInputModifiers.Control);
+    Click(cards[2], Avalonia.Input.RawInputModifiers.Shift);
+    Console.WriteLine($"picked: {mvm.PickedPacksText}: {string.Join(", ", mvm.PickedPackCards.Select(c => c.Info.Name))}; page still packs: {mw.GetVisualDescendants().OfType<AssetLibrarian.App.Views.Pages.PacksPage>().First().IsEffectivelyVisible}");
+    Save(mw, Path.Combine(args[1], "1-picked.png"));
+    var picked = mvm.PickedPackCards;
+    foreach (var c in picked) c.Info.Licence = c.Info.Name == "Castle" ? "Personal use only" : c.Info.Name == "Bells" ? "" : "CC0";
+    var page = mw.GetVisualDescendants().OfType<AssetLibrarian.App.Views.Pages.PacksPage>().First();
+    var ask = typeof(AssetLibrarian.App.Views.Pages.PacksPage).GetMethod("AskSend", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+    var pending = (Task)ask.Invoke(page, new object[] { picked, mvm.ProjectChoices.First() })!;
+    Pump(7000);
+    Save(mw, Path.Combine(args[1], "2-send-check.png"));
+    var dialog = (Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(mw)?.Children ?? new Avalonia.Controls.Controls())
+        .SelectMany(l => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(l).Prepend(l)).OfType<FluentAvalonia.UI.Controls.ContentDialog>().FirstOrDefault();
+    dialog?.Hide(FluentAvalonia.UI.Controls.ContentDialogResult.Primary);
+    for (int n = 0; n < 50 && !pending.IsCompleted; n++) Pump(100);
+    Pump(1000);
+    Console.WriteLine("Status: " + mvm.Status);
+    mvm.OpenPickedPacksCommand.Execute(null);
+    Pump(2000);
+    Console.WriteLine($"Library: {mvm.PackButtonLabel}; {mvm.OpenPacksText}; rows: {string.Join(", ", mvm.Assets.Select(a => a.Record.Name))}");
+    Save(mw, Path.Combine(args[1], "3-open-together.png"));
+    mvm.CloseOpenPacksCommand.Execute(null);
+    Pump(800);
+    Console.WriteLine($"After ✕: {mvm.PackButtonLabel}; rows: {mvm.Assets.Count}");
+    mvm.Settings.Projects.RemoveAll(x => x.Name == "My Game"); mvm.Settings.Save();
+    return 0;
+}
+
 if (args[0] == "setup")
 {
     var uvm = new MainViewModel();

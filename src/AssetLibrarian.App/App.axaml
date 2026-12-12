@@ -69,6 +69,14 @@
       <Setter Property="CornerRadius" Value="8" />
       <Setter Property="VerticalContentAlignment" Value="Top" />
     </Style>
+    <Style Selector="Button.packcard.picked">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+      <Setter Property="BorderThickness" Value="3" />
+    </Style>
+    <Style Selector="Button.packcard.picked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+      <Setter Property="BorderThickness" Value="3" />
+    </Style>
     <Style Selector="TextBlock.warn">
       <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
     </Style>

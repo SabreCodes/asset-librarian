@@ -197,6 +197,22 @@ public class ProjectAppsTests : IDisposable
     }
 
     [Fact]
+    public void Several_packs_to_one_project_are_one_link_each_and_removing_one_leaves_the_other()
+    {
+        var (paths, cat, _) = Setup();
+        var proj = MakeProject(ProjectApp.Unity);
+        var m = ProjectSync.Load(proj);
+        foreach (var pack in new[] { Pack(cat, "Cars"), Pack(cat, "Town") }) ProjectSync.LinkPack(proj, m, paths, cat, pack);
+        Assert.Equal(2, ProjectSync.Load(proj).Links.Count);
+        var town = m.Links.Single(l => l.Name.Contains("Town"));
+        var plan = ProjectSync.PlanRemoval(proj, m, new[] { town });
+        ProjectSync.Remove(proj, m, plan, paths);
+        Assert.False(File.Exists(Path.Combine(proj, "Assets/Synty/Town/Models/House.fbx")));
+        var cars = Assert.Single(ProjectSync.Load(proj).Links);
+        foreach (var c in cars.Copies) Assert.True(File.Exists(Path.Combine(proj, c.Rel)), c.Rel);
+    }
+
+    [Fact]
     public void Video_editors_get_only_sound_video_and_pictures()
     {
         var (paths, cat, _) = Setup();

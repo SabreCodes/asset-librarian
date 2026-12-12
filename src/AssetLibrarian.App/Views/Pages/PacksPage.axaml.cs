@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using FluentAvalonia.UI.Controls;
 using AssetLibrarian.App.ViewModels;
@@ -28,17 +30,60 @@ public partial class PacksPage : UserControl
             c.EffectiveViewportChanged += Check;
         };
         RightClick.Attach<PackCard>(Cards, MenuFor);
+        // Ctrl+click and Shift+click pick packs instead of opening one. Caught before the card's button sees the press, so
+        // it doesn't open the pack too. A plain click on empty space clears the picks.
+        CardScroller.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            var point = e.GetCurrentPoint(CardScroller);
+            if (!point.Properties.IsLeftButtonPressed) return;
+            var (item, _) = RightClick.ItemAt(e.Source as Avalonia.Visual, Cards);
+            var mods = e.KeyModifiers;
+            if (item is PackCard card && (mods.HasFlag(KeyModifiers.Control) || mods.HasFlag(KeyModifiers.Shift)))
+            {
+                if (mods.HasFlag(KeyModifiers.Shift)) Vm.PickRange(card); else Vm.TogglePick(card);
+                e.Handled = true;
+            }
+            else if (item == null && mods == KeyModifiers.None && Vm.HasPickedPacks) Vm.ClearPackPicks();
+        }, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.Escape && Vm.HasPickedPacks) { Vm.ClearPackPicks(); e.Handled = true; }
+        }, RoutingStrategies.Tunnel);
+        var sendMenu = (MenuFlyout)SendPickedButton.Flyout!;
+        sendMenu.Opening += (_, _) =>
+        {
+            var menu = sendMenu;
+            menu.Items.Clear();
+            foreach (var x in RightClick.Items(SendTargets(Vm.PickedPackCards))) menu.Items.Add(x);
+        };
     }
 
     private MainViewModel Vm => (MainViewModel)DataContext!;
 
-    /// <summary>The right-click menu of a pack card.</summary>
-    public IList<MenuEntry?> MenuFor(PackCard card) => new List<MenuEntry?>
+    /// <summary>The right-click menu of a pack card. On one of several picked cards it acts on all the picked packs
+    /// (Delete and Edit details stay one pack at a time).</summary>
+    public IList<MenuEntry?> MenuFor(PackCard card)
+    {
+        var picked = Vm.PickedPackCards;
+        if (card.IsSelected && picked.Count > 1)
+            return new List<MenuEntry?>
+            {
+                new($"📂 Open {picked.Count} packs together", () => Vm.OpenPacks(picked)),
+                new($"🗂 Show in folder ({picked.Count} windows)", () => { foreach (var c in picked) Vm.RevealPack(c); }),
+                null,
+                new($"📤 Send {picked.Count} whole packs to", null, Children: SendTargets(picked)),
+                null,
+                new("✏ Edit details and 🗑 Delete: right-click one pack on its own", null, Enabled: false),
+            };
+        return OneMenu(card);
+    }
+
+    private IList<MenuEntry?> OneMenu(PackCard card) => new List<MenuEntry?>
     {
         new("📂 Open in Library", () => card.OpenCommand?.Execute(null)),
         new("🗂 Show in folder", () => Vm.RevealPack(card)),
         null,
-        new("📤 Send whole pack to", null, Children: SendTargets(card)),
+        new("📤 Send whole pack to", null, Children: SendTargets(new[] { card })),
         null,
         new("✏ Edit pack details…", () => _ = EditDetails(card)),
         null,
@@ -46,13 +91,13 @@ public partial class PacksPage : UserControl
     };
 
     /// <summary>One entry per project (with its app), then "a new project".</summary>
-    private List<MenuEntry?> SendTargets(PackCard card)
+    private List<MenuEntry?> SendTargets(IReadOnlyList<PackCard> cards)
     {
         var list = new List<MenuEntry?>();
         foreach (var p in Vm.ProjectChoices)
         {
             var app = ProjectApps.Info(p.App);
-            list.Add(new MenuEntry($"{app.Glyph} {p.Name} ({app.Name})", () => _ = AskSend(card, p)));
+            list.Add(new MenuEntry($"{app.Glyph} {p.Name} ({app.Name})", () => _ = AskSend(cards, p)));
         }
         if (list.Count > 0) list.Add(null);
         list.Add(new MenuEntry("➕ A new project…", () =>
@@ -63,37 +108,49 @@ public partial class PacksPage : UserControl
         return list;
     }
 
-    /// <summary>The check before a whole pack is sent: how many files and how big, what the app won't use, and the pack's
-    /// licence warning in red. The user can still send it.</summary>
-    private async Task AskSend(PackCard card, ProjectEntry target)
+    /// <summary>The check before whole packs are sent: how many files and how big, what the app won't use, and every pack
+    /// with a licence warning, in red. The user can still send them.</summary>
+    private async Task AskSend(IReadOnlyList<PackCard> cards, ProjectEntry target)
     {
         var app = ProjectApps.Info(target.App);
-        var (files, bytes, notUsed, warning) = Vm.PackSendPreview(card, target);
+        var previews = cards.Select(c => (Card: c, P: Vm.PackSendPreview(c, target))).ToList();
+        int files = previews.Sum(x => x.P.Files), notUsed = previews.Sum(x => x.P.NotUsed);
+        long bytes = previews.Sum(x => x.P.Bytes);
+        var what = cards.Count == 1 ? cards[0].Info.Name : $"{cards.Count} packs";
         if (files == 0)
         {
-            Vm.Status = $"Nothing in {card.Info.Name} is a kind of file {app.Name} uses, so there's nothing to send.";
+            Vm.Status = $"Nothing in {what} is a kind of file {app.Name} uses, so there's nothing to send.";
             return;
         }
-        var panel = new StackPanel { Spacing = 8, Width = 460 };
+        var panel = new StackPanel { Spacing = 8, Width = 480 };
         static TextBlock Text(string t) => new() { Text = t, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
         panel.Children.Add(Text($"{files:N0} file(s), {CatalogueExporter.Bytes(bytes)}, will be copied into {target.Name} ({app.Name})."));
+        var empty = previews.Where(x => x.P.Files == 0).Select(x => x.Card.Info.Name).ToList();
+        if (cards.Count > 1 && empty.Count > 0) panel.Children.Add(Text($"Nothing to send from {string.Join(", ", empty)} ({app.Name} doesn't use those files)."));
         panel.Children.Add(Text($"They go to {app.WhereFilesGo}. Nothing already there is overwritten, and Remove from project on the Projects page takes them out again (to _ToDelete, with Put back)."));
-        if (notUsed > 0) panel.Children.Add(Text($"{notUsed:N0} other file(s) in the pack are left out because {app.Name} doesn't use them."));
-        if (warning != null)
+        if (notUsed > 0) panel.Children.Add(Text($"{notUsed:N0} other file(s) are left out because {app.Name} doesn't use them."));
+        var warned = previews.Where(x => x.P.Warning != null && x.P.Files > 0).ToList();
+        if (warned.Count > 0)
         {
-            var w = Text("⚠ " + warning);
-            w.FontWeight = Avalonia.Media.FontWeight.SemiBold;
-            if (this.TryFindResource("SystemFillColorCriticalBrush", ActualThemeVariant, out var red) && red is Avalonia.Media.IBrush brush) w.Foreground = brush;
-            panel.Children.Add(w);
-            panel.Children.Add(Text("Check the pack's licence allows this use before you ship anything with it."));
+            Avalonia.Media.IBrush? red = this.TryFindResource("SystemFillColorCriticalBrush", ActualThemeVariant, out var r) ? r as Avalonia.Media.IBrush : null;
+            TextBlock Red(string t) { var w = Text(t); w.FontWeight = Avalonia.Media.FontWeight.SemiBold; if (red != null) w.Foreground = red; return w; }
+            if (cards.Count == 1) panel.Children.Add(Red("⚠ " + warned[0].P.Warning));
+            else
+            {
+                panel.Children.Add(Red(warned.Count == 1 ? "⚠ 1 of these packs has a licence warning:" : $"⚠ {warned.Count} of these packs have a licence warning:"));
+                var list = new StackPanel { Spacing = 4, Margin = new Thickness(12, 0, 0, 0) };
+                foreach (var (card, p) in warned) list.Children.Add(Red($"{card.Info.Name}: {p.Warning}"));
+                panel.Children.Add(cards.Count > 6 ? new ScrollViewer { Content = list, MaxHeight = 220 } : list);
+            }
+            panel.Children.Add(Text("Check each licence allows this use before you ship anything with it."));
         }
         var dialog = new ContentDialog
         {
-            Title = $"Send {card.Info.Name} to {target.Name}?", Content = panel,
+            Title = $"Send {what} to {target.Name}?", Content = panel,
             PrimaryButtonText = "Send", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary,
         };
         if (await dialog.ShowAsync(TopLevel.GetTopLevel(this)) != ContentDialogResult.Primary) return;
-        await Vm.SendPack(card, target);
+        await Vm.SendPacks(cards, target);
     }
 
     /// <summary>Name, vendor, licence, area and notes of a pack, in a pop-up.</summary>
