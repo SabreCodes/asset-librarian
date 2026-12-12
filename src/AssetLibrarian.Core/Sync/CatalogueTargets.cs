@@ -63,16 +63,18 @@ public static class CatalogueTargets
         sb.AppendLine("Written by Asset Librarian: **lists** of assets (names, sizes, packs, licences), never the asset files.").AppendLine();
         sb.AppendLine("## Libraries (everything you have)").AppendLine();
         foreach (var l in libraries) sb.AppendLine($"- [{l}](libraries/{Folder(l)}summary.md)");
-        sb.AppendLine().AppendLine("## Projects (what each project uses)").AppendLine();
+        sb.AppendLine().AppendLine("## Projects (what each project uses, and what it can use)").AppendLine();
         foreach (var p in projects)
             sb.AppendLine(Split(p.CatalogueRepo) is { } r ? $"- {p.Name}: in its own repo, {r.Owner}/{r.Repo} (same branch name)" : $"- [{p.Name}](projects/{Folder(p.Name)}README.md)");
         sb.AppendLine().AppendLine("To check whether an asset is already owned, search the libraries' `files/*.csv` and `packs.csv`.");
         return sb.ToString();
     }
 
-    /// <summary>A project's catalogue: every linked asset with its library, pack, licence and the files in the project.</summary>
-    public static Dictionary<string, string> ProjectFiles(ProjectEntry p, ProjectManifest m, Func<string, Catalogue?> catalogueOf)
+    /// <summary>A project's catalogue: every linked asset with its library, pack, licence and the files in the project, plus
+    /// (in available/) everything in the libraries, vendors and packs picked for it, which needs nothing copied in.</summary>
+    public static Dictionary<string, string> ProjectFiles(ProjectEntry p, ProjectManifest m, Func<string, Catalogue?> catalogueOf, Func<string, string>? libraryName = null)
     {
+        libraryName ??= LibraryEntry.DefaultName;
         var csv = new StringBuilder();
         csv.AppendLine("name,kind,library,library_path,inner_path,pack,vendor,licence,colours,files_in_project");
         var md = new StringBuilder();
@@ -91,6 +93,12 @@ public static class CatalogueTargets
             md.AppendLine($"| {l.Name} | {l.Kind} | {pack?.Name ?? "?"} | {pack?.Licence ?? "?"} | {copies.Count} |");
         }
         md.AppendLine().AppendLine($"{m.Links.Count} linked asset(s). Full details per asset: `assets.csv`.");
-        return new() { ["README.md"] = md.ToString(), ["assets.csv"] = csv.ToString() };
+        var available = ProjectAvailability.Files(p, m, catalogueOf, libraryName);
+        md.AppendLine().AppendLine(available.Count > 0
+            ? "## Can use\n\nThis project can also use more from the asset library without it being copied in first: see [available/README.md](available/README.md)."
+            : "No libraries or packs are linked as available to this project, so this list only shows what's already in it.");
+        var files = new Dictionary<string, string> { ["README.md"] = md.ToString(), ["assets.csv"] = csv.ToString() };
+        foreach (var (k, v) in available) files[k] = v;
+        return files;
     }
 }
