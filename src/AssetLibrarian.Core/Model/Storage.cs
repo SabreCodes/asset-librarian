@@ -232,4 +232,29 @@ public sealed class ProjectEntry
     public string? CatalogueRepo { get; set; }
     /// <summary>Include this project in the AI catalogue sync.</summary>
     public bool InCatalogue { get; set; } = true;
+    /// <summary>What the project could use: whole libraries, vendors or single packs. Listed in the project's AI catalogue
+    /// as "available"; nothing is copied into the project for it. Kept here (app settings), never in the project folder.</summary>
+    public List<ProjectSource> Available { get; set; } = new();
+}
+
+/// <summary>Something a project can use: a whole library (no vendor, no pack), one vendor in it, or one pack in it.</summary>
+public sealed class ProjectSource
+{
+    /// <summary>Root folder of the library.</summary>
+    public string Library { get; set; } = "";
+    /// <summary>Every pack by this vendor (when <see cref="PackKey"/> is null).</summary>
+    public string? Vendor { get; set; }
+    /// <summary>One pack, by its key.</summary>
+    public string? PackKey { get; set; }
+    /// <summary>The pack's name when it was picked, so the choice still reads well if the pack is gone.</summary>
+    public string? PackName { get; set; }
+
+    public bool Covers(string library, PackInfo pack) =>
+        AppSettings.SamePath(Library, library)
+        && (PackKey != null ? PackKey.Equals(pack.Key, StringComparison.OrdinalIgnoreCase)
+            : Vendor == null || Vendor.Equals(pack.Vendor, StringComparison.OrdinalIgnoreCase));
+
+    public bool SameAs(ProjectSource o) =>
+        AppSettings.SamePath(Library, o.Library) && string.Equals(Vendor, o.Vendor, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(PackKey, o.PackKey, StringComparison.OrdinalIgnoreCase);
 }

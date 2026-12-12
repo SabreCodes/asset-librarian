@@ -268,7 +268,7 @@
         </pages:ToolPage>
 
         <pages:ToolPage x:Name="UnityPage" Glyph="🎮" Title="Projects" IsVisible="False"
-                        Description="Link library assets to a Unity project. The files stay in your library; the app copies each one (with its textures and materials) into the project and remembers exactly which files it put there. Sync puts back anything missing. Removing an asset takes the app's copies out of Unity again, after a warning, and they go to _ToDelete so you can put them back.">
+                        Description="Link library assets to a Unity project. The files stay in your library; the app copies each one (with its textures and materials) into the project and remembers exactly which files it put there. Sync puts back anything missing. Removing an asset takes the app's copies out of Unity again, after a warning, and they go to _ToDelete so you can put them back. To let your AI agent know what a project could use without copying anything, link libraries, vendors or packs under Available to this project.">
           <pages:ToolPage.Actions>
             <StackPanel Spacing="12">
               <StackPanel Orientation="Horizontal" Spacing="8">
@@ -298,6 +298,37 @@
                   </ui:SettingsExpanderItem.Footer>
                 </ui:SettingsExpanderItem>
               </ui:SettingsExpander>
+              <ui:SettingsExpander x:Name="AvailableExpander" Header="Available to this project (no copying)" Description="{Binding AvailableText}">
+                <ui:SettingsExpander.IconSource><ui:FontIconSource Glyph="🔗" FontFamily="{StaticResource Emoji}" /></ui:SettingsExpander.IconSource>
+                <ui:SettingsExpanderItem Content="Link more" Description="A whole library, everything by one vendor, or one pack. Saved in the app's settings, not in the project folder.">
+                  <ui:SettingsExpanderItem.Footer>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <ComboBox ItemsSource="{Binding AvailableLibraryChoices}" SelectedItem="{Binding SelectedAvailableLibrary}" MinWidth="160" PlaceholderText="Library">
+                        <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
+                      </ComboBox>
+                      <ComboBox ItemsSource="{Binding AvailableWhatChoices}" SelectedItem="{Binding SelectedAvailableWhat}" MinWidth="260" MaxWidth="420" PlaceholderText="What">
+                        <ComboBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" /></DataTemplate></ComboBox.ItemTemplate>
+                      </ComboBox>
+                      <Button Content="Link" Command="{Binding AddAvailableCommand}" ToolTip.Tip="Lets this project's AI agent see these assets. Nothing is copied." />
+                    </StackPanel>
+                  </ui:SettingsExpanderItem.Footer>
+                </ui:SettingsExpanderItem>
+                <ui:SettingsExpanderItem>
+                  <ItemsControl ItemsSource="{Binding ProjectAvailable}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <DockPanel Margin="0,2">
+                          <Button DockPanel.Dock="Right" Content="Unlink" Command="{Binding $parent[ItemsControl].DataContext.RemoveAvailableCommand}" CommandParameter="{Binding}"
+                                  ToolTip.Tip="Stop listing these for this project. No files are touched." />
+                          <TextBlock Text="{Binding Text}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                        </DockPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ui:SettingsExpanderItem>
+              </ui:SettingsExpander>
+              <TextBlock Text="{Binding AvailableWarning}" IsVisible="{Binding AvailableWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                         TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
               <TextBlock Text="{Binding ProjectSummary}" TextWrapping="Wrap" FontWeight="SemiBold" />
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button Classes="accent" Command="{Binding SyncProjectCommand}" ToolTip.Tip="Copy in anything missing. Never overwrites a file."><TextBlock Text="🔄 Sync" /></Button>

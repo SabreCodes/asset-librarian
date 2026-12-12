@@ -469,6 +469,46 @@ if (args[0] == "blendimport")
 
 // "setup <outDir> <main library> <new library>": the setup page with a library just added and "Import" picked:
 // the "Import into" choice suggests the new library.
+// "available <outDir> <workDir>": Projects page with a project linked to a library, a vendor and a pack (nothing copied).
+if (args[0] == "available")
+{
+    var work = args[2];
+    var root = Path.Combine(work, "Library");
+    foreach (var (pack, file) in new[] { ("3D/Kenney/Cars", "Car.obj"), ("3D/Kenney/Trees", "Oak.obj"), ("3D/Someone/Castle", "Tower.obj") })
+    {
+        Directory.CreateDirectory(Path.Combine(root, pack, "Models"));
+        File.WriteAllText(Path.Combine(root, pack, "Models", file), "v 0 0 0\n");
+    }
+    File.WriteAllText(Path.Combine(root, "3D/Someone/Castle", "licence.txt"), "Free for personal use only. No commercial use.");
+    var game = Path.Combine(work, "My Game");
+    Directory.CreateDirectory(Path.Combine(game, "Assets")); Directory.CreateDirectory(Path.Combine(game, "ProjectSettings"));
+    var avm = new MainViewModel();
+    var aw = new MainWindow { DataContext = avm, Width = 1500, Height = 1000 };
+    aw.Show();
+    avm.OpenLibrary(root);
+    if (avm.Assets.Count == 0) { avm.ScanCommand.Execute(null); Pump(4000); }
+    avm.Settings.Projects.RemoveAll(x => x.Name == "My Game");
+    avm.Settings.Projects.Add(new AssetLibrarian.Core.Model.ProjectEntry { Name = "My Game", UnityPath = game });
+    typeof(MainViewModel).GetMethod("RefreshProjectChoices", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(avm, null);
+    avm.SelectedProject = avm.ProjectChoices.First(x => x.Name == "My Game");
+    aw.Navigate("unity");
+    Pump(2500);
+    foreach (var pick in new[] { "The whole library", "Everything by Kenney", "Pack: Castle" })
+    {
+        avm.SelectedAvailableWhat = avm.AvailableWhatChoices.FirstOrDefault(c => c.Label.StartsWith(pick)) ?? avm.SelectedAvailableWhat;
+        if (pick != "The whole library") avm.AddAvailableCommand.Execute(null);
+        Pump(1500);
+    }
+    var ex = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(aw).OfType<FluentAvalonia.UI.Controls.SettingsExpander>().FirstOrDefault(x => x.Name == "AvailableExpander");
+    if (ex != null) ex.IsExpanded = true;
+    Pump(1500);
+    Save(aw, Path.Combine(args[1], "projects-available.png"));
+    Console.WriteLine(avm.AvailableText);
+    Console.WriteLine("Project folder files: " + string.Join(", ", Directory.EnumerateFileSystemEntries(game, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(game, f))));
+    avm.Settings.Projects.RemoveAll(x => x.Name == "My Game"); avm.Settings.Save();
+    return 0;
+}
+
 if (args[0] == "setup")
 {
     var uvm = new MainViewModel();

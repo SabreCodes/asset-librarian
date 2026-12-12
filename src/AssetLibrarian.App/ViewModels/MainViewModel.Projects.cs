@@ -119,6 +119,7 @@ public partial class MainViewModel
     partial void OnSelectedProjectChanged(ProjectEntry? value)
     {
         LoadProjectCatalogue(value);
+        LoadProjectAvailable(value);
         OnPropertyChanged(nameof(AddToProjectText));
         RemovalPending = false;
         if (value?.UnityPath != null && (Settings.UnityProject == null || !AppSettings.SamePath(Settings.UnityProject, value.UnityPath)))

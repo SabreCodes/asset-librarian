@@ -1794,7 +1794,7 @@ public partial class MainViewModel : ObservableObject
             try
             {
                 var m = AssetLibrarian.Core.Projects.ProjectSync.Load(p.UnityPath!);
-                projects.Add((p, CatalogueTargets.ProjectFiles(p, m, root => catalogues.GetValueOrDefault(root) ?? LibraryFor(root)?.Catalogue)));
+                projects.Add((p, await Task.Run(() => CatalogueTargets.ProjectFiles(p, m, root => catalogues.GetValueOrDefault(root) ?? LibraryFor(root)?.Catalogue, LibraryLabel), ct)));
             }
             catch (Exception e) when (e is IOException or System.Text.Json.JsonException) { }
         }

@@ -54,7 +54,9 @@ own, shows it before you open anything, keeps every pack's licence attached, and
 - **Tools.** Tidy up into `Domain/Author/Pack/...` (previewed first, undoable), find duplicates, split multi-model
   FBX/OBJ files, and copy-and-paste download helpers for stores whose terms allow them.
 - **Optional AI catalogue.** Upload *lists* of your assets (never the files) to your own GitHub repos, so an AI
-  assistant can tell you what you already have, even with your PC off. Off until you set it up.
+  assistant can tell you what you already have, even with your PC off. Off until you set it up. Link libraries, vendors
+  or packs to a project and its list also shows what that project *could* use (marked Sent or Available), with licence
+  warnings, without copying anything into it.
 - **Updates itself.** Installs for your Windows user with no admin rights, then updates quietly in the background.
 
 <table>
