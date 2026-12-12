@@ -57,12 +57,16 @@ public partial class MainViewModel
         {
             ProjectManifest m;
             try { m = ProjectSync.Load(pr.UnityPath!); } catch (Exception) { continue; }
-            var hit = m.Links.Where(l => ids.Contains(l.AssetId) || paths.Contains(l.AssetPath)).ToList();
+            // A whole pack sent in one go only counts when the whole pack is being deleted (every file it copied came from a
+            // deleted asset); deleting one file of the pack leaves the project's copies alone.
+            var hit = m.Links.Where(l => l.IsPack
+                ? l.Copies.Any(c => c.SourceId != null) && l.Copies.Where(c => c.SourceId != null).All(c => ids.Contains(c.SourceId!))
+                : ids.Contains(l.AssetId) || paths.Contains(l.AssetPath)).ToList();
             if (hit.Count > 0) _deleteLinks.Add((pr, m, hit));
         }
         DeleteInProjects = _deleteLinks.Count > 0;
         DeleteProjectsText = DeleteInProjects
-            ? "⚠ In use in " + string.Join(", ", _deleteLinks.Select(x => $"{x.Project.Name} ({x.Links.Count})")) + ". Also take the app's copies out of those Unity projects (they go to _ToDelete too)?"
+            ? "⚠ In use in " + string.Join(", ", _deleteLinks.Select(x => $"{x.Project.Name} ({x.Links.Count})")) + ". Also take the app's copies out of those projects (they go to _ToDelete too)?"
             : "";
         _deletePlans = plans;
         DeletePending = true;
@@ -83,7 +87,7 @@ public partial class MainViewModel
             {
                 var lib = plans[0].View.Paths;
                 var rplan = ProjectSync.PlanRemoval(pr.UnityPath!, m, hit);
-                var (n, _, problems) = await Task.Run(() => ProjectSync.Remove(pr.UnityPath!, m, rplan, lib), ct);
+                var (n, _, problems) = await Task.Run(() => ProjectSync.Remove(pr.UnityPath!, m, rplan, lib, pr.App), ct);
                 projectNotes.Add($"{n} file(s) out of {pr.Name}" + (problems.Count > 0 ? $" ({problems.Count} problem(s))" : ""));
             }
             foreach (var (view, plan) in plans)

@@ -1789,7 +1789,7 @@ public partial class MainViewModel : ObservableObject
             libraries.Add((entry.Name, files));
         }
         var projects = new List<(ProjectEntry, Dictionary<string, string>)>();
-        foreach (var p in Settings.Projects.Where(p => p.UnityPath != null && UnityExporter.IsUnityProject(p.UnityPath)))
+        foreach (var p in Settings.Projects.Where(p => p.UnityPath != null && AssetLibrarian.Core.Projects.ProjectApps.IsProject(p.App, p.UnityPath)))
         {
             try
             {

@@ -551,6 +551,83 @@ if (args[0] == "available")
     return 0;
 }
 
+// "sendapps <outDir> <workDir>": Packs right-click "Send whole pack to", the check before sending (with a red licence
+// warning), and the Projects page for a video editor folder and a Unity project after a whole pack was sent.
+if (args[0] == "sendapps")
+{
+    var work = args[2];
+    var root = Path.Combine(work, "Library");
+    var cars = Path.Combine(root, "3D/Kenney/Cars");
+    foreach (var d in new[] { "Models", "Textures", "Audio" }) Directory.CreateDirectory(Path.Combine(cars, d));
+    File.WriteAllText(Path.Combine(cars, "Models", "Car.obj"), "v 0 0 0\n");
+    File.WriteAllBytes(Path.Combine(cars, "Textures", "Paint.png"), new byte[] { 0x89, 0x50, 0x4E, 0x47 });
+    File.WriteAllText(Path.Combine(cars, "Audio", "Horn.wav"), "RIFF----WAVE");
+    File.WriteAllText(Path.Combine(cars, "Audio", "Engine.wav"), "RIFF----WAVE");
+    File.WriteAllText(Path.Combine(cars, "licence.txt"), "Free for personal use only. No commercial use.");
+    var game = Path.Combine(work, "My Game");
+    Directory.CreateDirectory(Path.Combine(game, "Assets")); Directory.CreateDirectory(Path.Combine(game, "ProjectSettings"));
+    var film = Path.Combine(work, "Holiday Film media");
+    Directory.CreateDirectory(film);
+    var svm = new MainViewModel();
+    var sw = new MainWindow { DataContext = svm, Width = 1500, Height = 950 };
+    sw.Show();
+    svm.OpenLibrary(root);
+    if (svm.Assets.Count == 0) { svm.ScanCommand.Execute(null); Pump(4000); }
+    svm.Settings.Projects.RemoveAll(x => x.Name is "My Game" or "Holiday Film");
+    svm.Settings.Projects.Add(new AssetLibrarian.Core.Model.ProjectEntry { Name = "My Game", UnityPath = game });
+    svm.Settings.Projects.Add(new AssetLibrarian.Core.Model.ProjectEntry { Name = "Holiday Film", UnityPath = film, App = AssetLibrarian.Core.Projects.ProjectApp.Premiere });
+    typeof(MainViewModel).GetMethod("RefreshProjectChoices", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(svm, null);
+    sw.Navigate("packs");
+    Pump(1500);
+    var card = sw.GetVisualDescendants().OfType<Avalonia.Controls.Button>().First(b => b.Classes.Contains("packcard"));
+    var at = card.TranslatePoint(new Point(30, 12), sw) ?? new Point();
+    sw.MouseDown(at, Avalonia.Input.MouseButton.Right);
+    sw.MouseUp(at, Avalonia.Input.MouseButton.Right);
+    Pump(800);
+    var menu = AssetLibrarian.App.Views.RightClick.LastMenu!;
+    foreach (var x in menu.Items.ToList())
+        Console.WriteLine("   " + (x is Avalonia.Controls.MenuItem mi ? $"{mi.Header}{(mi.ItemCount > 0 ? " ▸ " + string.Join(" | ", mi.Items.Select(k => k is Avalonia.Controls.MenuItem km ? km.Header : "----")) : "")}" : "----"));
+    var send = menu.Items.OfType<Avalonia.Controls.MenuItem>().First(m => (m.Header as string)!.StartsWith("📤"));
+    send.IsSubMenuOpen = true;
+    Pump(800);
+    Save(sw, Path.Combine(args[1], "1-pack-menu.png"));
+    menu.Hide();
+    Pump(300);
+    var page = sw.GetVisualDescendants().OfType<AssetLibrarian.App.Views.Pages.PacksPage>().First();
+    var cardVm = (PackCard)card.DataContext!;
+    var target = svm.ProjectChoices.First(x => x.Name == "Holiday Film");
+    var ask = typeof(AssetLibrarian.App.Views.Pages.PacksPage).GetMethod("AskSend", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+    cardVm.Info.Licence = "Personal use only";
+    var pending = (Task)ask.Invoke(page, new object[] { cardVm, target })!;
+    Pump(4000);
+    Save(sw, Path.Combine(args[1], "2-check-before-send.png"));
+    var dialog = (Avalonia.Controls.Primitives.OverlayLayer.GetOverlayLayer(sw)?.Children ?? new Avalonia.Controls.Controls())
+        .SelectMany(l => Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(l).Prepend(l)).OfType<FluentAvalonia.UI.Controls.ContentDialog>().FirstOrDefault();
+    foreach (var btn in dialog == null ? Enumerable.Empty<Avalonia.Controls.Button>() : Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(dialog).OfType<Avalonia.Controls.Button>().Where(x => x.IsEffectivelyVisible))
+        Console.WriteLine($"dialog button: {btn.Content}");
+    Console.WriteLine("dialog found: " + (dialog != null) + " pending: " + pending.Status + " " + pending.Exception?.GetBaseException().Message);
+    dialog?.Hide(FluentAvalonia.UI.Controls.ContentDialogResult.Primary);
+    for (int n = 0; n < 50 && !pending.IsCompleted; n++) Pump(100);
+    Pump(2000);
+    Console.WriteLine("Status: " + svm.Status);
+    svm.SelectedProject = target;
+    sw.Navigate("unity");
+    Pump(2500);
+    Save(sw, Path.Combine(args[1], "3-projects-video-editor.png"));
+    Console.WriteLine("Film folder: " + string.Join(", ", Directory.EnumerateFiles(film, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(film, f))));
+    var sending = svm.SendPack(cardVm, svm.ProjectChoices.First(x => x.Name == "My Game"));
+    for (int n = 0; n < 100 && !sending.IsCompleted; n++) Pump(100);
+    svm.SelectedProject = svm.ProjectChoices.First(x => x.Name == "My Game");
+    Pump(2500);
+    var add = sw.GetVisualDescendants().OfType<Avalonia.Controls.DropDownButton>().First(d => (d.Content as Avalonia.Controls.TextBlock)?.Text?.Contains("Add project") == true);
+    add.Flyout!.ShowAt(add);
+    Pump(1000);
+    Save(sw, Path.Combine(args[1], "4-projects-unity-add-menu.png"));
+    Console.WriteLine("Game folder: " + string.Join(", ", Directory.EnumerateFiles(game, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(game, f))));
+    svm.Settings.Projects.RemoveAll(x => x.Name is "My Game" or "Holiday Film"); svm.Settings.Save();
+    return 0;
+}
+
 if (args[0] == "setup")
 {
     var uvm = new MainViewModel();

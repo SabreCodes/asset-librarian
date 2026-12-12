@@ -81,6 +81,7 @@ public static class ProjectAvailability
             var copies = l.Copies.Where(c => c.Size != ProjectSync.MadeInUnity && !c.Rel.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)).ToList();
             foreach (var c in copies.Where(c => c.SourceId != null)) (Exists(c) ? there : gone).Add(c.SourceId!);
             // A link with no tracked copies (a package opened in Unity's import window) counts as sent.
+            if (l.IsPack) continue; // a whole pack: its files count one by one (above)
             if (copies.Count == 0) there.Add(l.AssetId);
             else if (!copies.Any(c => c.SourceId != null && c.SourceId.Equals(l.AssetId, StringComparison.OrdinalIgnoreCase)))
                 (copies.Any(Exists) ? there : gone).Add(l.AssetId);

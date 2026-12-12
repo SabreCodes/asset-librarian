@@ -3,6 +3,9 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using FluentAvalonia.UI.Controls;
 using AssetLibrarian.App.ViewModels;
+using AssetLibrarian.Core.Export;
+using AssetLibrarian.Core.Model;
+using AssetLibrarian.Core.Projects;
 
 namespace AssetLibrarian.App.Views.Pages;
 
@@ -35,10 +38,63 @@ public partial class PacksPage : UserControl
         new("📂 Open in Library", () => card.OpenCommand?.Execute(null)),
         new("🗂 Show in folder", () => Vm.RevealPack(card)),
         null,
+        new("📤 Send whole pack to", null, Children: SendTargets(card)),
+        null,
         new("✏ Edit pack details…", () => _ = EditDetails(card)),
         null,
         new("🗑 Delete pack…", () => card.DeleteCommand?.Execute(null)),
     };
+
+    /// <summary>One entry per project (with its app), then "a new project".</summary>
+    private List<MenuEntry?> SendTargets(PackCard card)
+    {
+        var list = new List<MenuEntry?>();
+        foreach (var p in Vm.ProjectChoices)
+        {
+            var app = ProjectApps.Info(p.App);
+            list.Add(new MenuEntry($"{app.Glyph} {p.Name} ({app.Name})", () => _ = AskSend(card, p)));
+        }
+        if (list.Count > 0) list.Add(null);
+        list.Add(new MenuEntry("➕ A new project…", () =>
+        {
+            Vm.Ui?.Navigate("unity");
+            Vm.Status = "Click ➕ Add project, pick the app and its folder, then come back here and right-click the pack again.";
+        }));
+        return list;
+    }
+
+    /// <summary>The check before a whole pack is sent: how many files and how big, what the app won't use, and the pack's
+    /// licence warning in red. The user can still send it.</summary>
+    private async Task AskSend(PackCard card, ProjectEntry target)
+    {
+        var app = ProjectApps.Info(target.App);
+        var (files, bytes, notUsed, warning) = Vm.PackSendPreview(card, target);
+        if (files == 0)
+        {
+            Vm.Status = $"Nothing in {card.Info.Name} is a kind of file {app.Name} uses, so there's nothing to send.";
+            return;
+        }
+        var panel = new StackPanel { Spacing = 8, Width = 460 };
+        static TextBlock Text(string t) => new() { Text = t, TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+        panel.Children.Add(Text($"{files:N0} file(s), {CatalogueExporter.Bytes(bytes)}, will be copied into {target.Name} ({app.Name})."));
+        panel.Children.Add(Text($"They go to {app.WhereFilesGo}. Nothing already there is overwritten, and Remove from project on the Projects page takes them out again (to _ToDelete, with Put back)."));
+        if (notUsed > 0) panel.Children.Add(Text($"{notUsed:N0} other file(s) in the pack are left out because {app.Name} doesn't use them."));
+        if (warning != null)
+        {
+            var w = Text("⚠ " + warning);
+            w.FontWeight = Avalonia.Media.FontWeight.SemiBold;
+            if (this.TryFindResource("SystemFillColorCriticalBrush", ActualThemeVariant, out var red) && red is Avalonia.Media.IBrush brush) w.Foreground = brush;
+            panel.Children.Add(w);
+            panel.Children.Add(Text("Check the pack's licence allows this use before you ship anything with it."));
+        }
+        var dialog = new ContentDialog
+        {
+            Title = $"Send {card.Info.Name} to {target.Name}?", Content = panel,
+            PrimaryButtonText = "Send", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary,
+        };
+        if (await dialog.ShowAsync(TopLevel.GetTopLevel(this)) != ContentDialogResult.Primary) return;
+        await Vm.SendPack(card, target);
+    }
 
     /// <summary>Name, vendor, licence, area and notes of a pack, in a pop-up.</summary>
     private async Task EditDetails(PackCard card)

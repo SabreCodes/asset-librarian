@@ -85,12 +85,13 @@ public static class CatalogueTargets
         {
             var cat = catalogueOf(l.Library);
             var a = cat == null ? null : ProjectSync.Resolve(l, cat);
-            var pack = a == null || cat == null ? null : cat.PackIndex().GetValueOrDefault(a.PackKey);
+            var pack = cat == null ? null : l.IsPack ? cat.PackIndex().GetValueOrDefault(l.PackKey!) : a == null ? null : cat.PackIndex().GetValueOrDefault(a.PackKey);
             var copies = l.Copies.Where(c => !c.Rel.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)).Select(c => c.Rel).ToList();
             var libName = LibraryEntry.DefaultName(l.Library);
-            csv.AppendLine(CatalogueExporter.Csv(l.Name, l.Kind.ToString(), libName, l.AssetPath, l.InnerPath ?? "", pack?.Name ?? "", pack?.Vendor ?? "",
+            var kind = l.IsPack ? "WholePack" : l.Kind.ToString();
+            csv.AppendLine(CatalogueExporter.Csv(l.Name, kind, libName, l.AssetPath, l.InnerPath ?? "", pack?.Name ?? "", pack?.Vendor ?? "",
                 pack?.Licence ?? "", l.Colours == null ? "" : string.Join(";", l.Colours), string.Join(";", copies)));
-            md.AppendLine($"| {l.Name} | {l.Kind} | {pack?.Name ?? "?"} | {pack?.Licence ?? "?"} | {copies.Count} |");
+            md.AppendLine($"| {l.Name} | {kind} | {pack?.Name ?? "?"} | {pack?.Licence ?? "?"} | {copies.Count} |");
         }
         md.AppendLine().AppendLine($"{m.Links.Count} linked asset(s). Full details per asset: `assets.csv`.");
         var available = ProjectAvailability.Files(p, m, catalogueOf, libraryName);

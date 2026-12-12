@@ -225,8 +225,15 @@ public sealed class LibraryEntry
 public sealed class ProjectEntry
 {
     public string Name { get; set; } = "";
-    /// <summary>The Unity project folder (the one holding Assets/ and ProjectSettings/).</summary>
+    /// <summary>The project folder, for any app: for Unity the one holding Assets/ and ProjectSettings/, for Godot the one with
+    /// project.godot, for Blender or a video editor any folder the user picked. (Named UnityPath so older settings files still load.)</summary>
     public string? UnityPath { get; set; }
+    /// <summary>The app this project is for. Older settings files have none: those are Unity projects.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<AssetLibrarian.Core.Projects.ProjectApp>))]
+    public AssetLibrarian.Core.Projects.ProjectApp App { get; set; } = AssetLibrarian.Core.Projects.ProjectApp.Unity;
+    /// <summary>The app's name for lists ("Unity", "Godot", "DaVinci Resolve").</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string AppName => AssetLibrarian.Core.Projects.ProjectApps.Info(App).Name;
     /// <summary>GitHub repo ("owner/repo") the project's asset catalogue goes to, on its own branch. Null: the master
     /// catalogue repo (in projects/&lt;name&gt;/).</summary>
     public string? CatalogueRepo { get; set; }

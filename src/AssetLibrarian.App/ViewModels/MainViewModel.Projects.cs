@@ -20,15 +20,20 @@ public partial class LinkItem : ObservableObject
     public LinkStatus Status { get; }
     public string StatusText => Status.Text;
     public bool HasProblem => Status.State is LinkState.MissingInUnity or LinkState.NotInLibrary;
-    public string Glyph => AssetItem.GlyphFor(Link.Kind);
-    public string Details => $"{Library} · {Link.AssetPath}{(Link.InnerPath != null ? " › " + Link.InnerPath : "")} · linked {Link.Added:d MMM yyyy}";
+    public string Glyph => Link.IsPack ? "📦" : AssetItem.GlyphFor(Link.Kind);
+    public string Details => Link.IsPack
+        ? $"Whole pack · {Library} · {Link.AssetPath} · sent {Link.Added:d MMM yyyy}"
+        : $"{Library} · {Link.AssetPath}{(Link.InnerPath != null ? " › " + Link.InnerPath : "")} · linked {Link.Added:d MMM yyyy}";
     [ObservableProperty] private bool _isChecked;
 }
+
+/// <summary>One app in the Projects page's ➕ Add project menu.</summary>
+public sealed record AppMenuItem(string Header, System.Windows.Input.ICommand Command, AppInfo App);
 
 /// <summary>One "Add to &lt;project&gt;" entry in the Library page's menu.</summary>
 public sealed record ProjectMenuItem(string Header, System.Windows.Input.ICommand Command, ProjectEntry Project);
 
-/// <summary>Projects: assets are linked (files stay in the library) and the app keeps copies in the Unity project.</summary>
+/// <summary>Projects: assets are linked (files stay in the library) and the app keeps copies in the project (Unity, Godot, a Blender folder...).</summary>
 public partial class MainViewModel
 {
     public ObservableCollection<ProjectEntry> ProjectChoices { get; } = new();
@@ -52,11 +57,20 @@ public partial class MainViewModel
         foreach (var p in Settings.Projects.Where(p => p.UnityPath != null))
         {
             ProjectChoices.Add(p);
-            AddToProjectMenu.Add(new ProjectMenuItem("Add to " + p.Name, AddToProjectCommand, p));
+            AddToProjectMenu.Add(new ProjectMenuItem($"Add to {p.Name} ({ProjectApps.Info(p.App).Name})", AddToProjectCommand, p));
         }
         SelectedProject = ProjectChoices.FirstOrDefault(p => keep != null && AppSettings.SamePath(p.UnityPath!, keep)) ?? ProjectChoices.FirstOrDefault();
         OnPropertyChanged(nameof(HasProjects));
     }
+
+    /// <summary>The ➕ Add project menu: one entry per app a project can be for.</summary>
+    public IReadOnlyList<AppMenuItem> AddProjectMenu => _addProjectMenu ??= ProjectApps.All
+        .Select(a => new AppMenuItem($"{a.Glyph} {a.Name}…", AddProjectFolderCommand, a)).ToList();
+    private List<AppMenuItem>? _addProjectMenu;
+    public AppInfo SelectedProjectApp => ProjectApps.Info(SelectedProject?.App ?? ProjectApp.Unity);
+    public bool IsUnitySelected => (SelectedProject?.App ?? ProjectApp.Unity) == ProjectApp.Unity;
+    public string ProjectAppText => SelectedProject == null ? "" : $"{SelectedProjectApp.Glyph} {SelectedProjectApp.Name} project. Files go to {SelectedProjectApp.WhereFilesGo}.";
+    public string ProjectHowTo => SelectedProject == null ? "" : SelectedProjectApp.HowToUse;
 
     public string AddToProjectText => SelectedProject == null ? "🎮 Add to project" : "🎮 Add to " + SelectedProject.Name;
 
@@ -122,6 +136,8 @@ public partial class MainViewModel
         LoadProjectAvailable(value);
         OnPropertyChanged(nameof(AddToProjectText));
         RemovalPending = false;
+        OnPropertyChanged(nameof(SelectedProjectApp)); OnPropertyChanged(nameof(IsUnitySelected));
+        OnPropertyChanged(nameof(ProjectAppText)); OnPropertyChanged(nameof(ProjectHowTo));
         if (value?.UnityPath != null && (Settings.UnityProject == null || !AppSettings.SamePath(Settings.UnityProject, value.UnityPath)))
         {
             Settings.UnityProject = value.UnityPath;
@@ -171,9 +187,10 @@ public partial class MainViewModel
         ProjectLinks.Clear();
         _manifest = null;
         var project = SelectedProject?.UnityPath;
-        if (project == null || !UnityExporter.IsUnityProject(project))
+        var app = SelectedProjectApp;
+        if (project == null || !ProjectApps.IsProject(app.App, project))
         {
-            ProjectSummary = project == null ? "Add your Unity project to start." : $"Can't find the Unity project at {project}. Has the folder moved?";
+            ProjectSummary = project == null ? "Add a project to start: click ➕ Add project and pick the app it's for." : $"Can't find the {app.Name} project at {project}. Has the folder moved?";
             CanPutBack = false;
             return;
         }
@@ -183,13 +200,15 @@ public partial class MainViewModel
         foreach (var l in SortLinks(_manifest.Links))
         {
             if (!libs.TryGetValue(l.Library, out var lib)) libs[l.Library] = lib = LibraryFor(l.Library);
-            var has = lib?.Catalogue != null && ProjectSync.Resolve(l, lib.Catalogue) != null;
-            ProjectLinks.Add(new LinkItem(l, LibraryLabel(l.Library), ProjectSync.Status(project, l, has)));
+            var has = lib?.Catalogue != null && (l.IsPack
+                ? lib.Catalogue.Packs.Any(p => p.Key.Equals(l.PackKey, StringComparison.OrdinalIgnoreCase))
+                : ProjectSync.Resolve(l, lib.Catalogue) != null);
+            ProjectLinks.Add(new LinkItem(l, LibraryLabel(l.Library), ProjectSync.Status(project, l, has, app: app.Name)));
         }
         var problems = ProjectLinks.Count(i => i.HasProblem);
         ProjectSummary = ProjectLinks.Count == 0
-            ? "Nothing sent to this project yet, so no files were copied into it. To send some, select assets in Library and click 🎮 Add to project."
-            : $"{ProjectLinks.Count} linked asset(s), {ProjectLinks.Sum(i => i.Status.Present)} file(s) in Unity" +
+            ? "Nothing sent to this project yet, so no files were copied into it. To send some, select assets in Library and click 🎮 Add to project, or right-click a pack on the Packs page and choose Send whole pack to."
+            : $"{ProjectLinks.Count} linked item(s), {ProjectLinks.Sum(i => i.Status.Present)} file(s) in {app.Name}" +
               (problems > 0 ? $". {problems} need attention: click Put back missing files." : ". Everything is in place.");
         CanPutBack = Settings.Libraries.Any(l => Directory.Exists(l.Root) && ProjectSync.RemovalBatches(new LibraryPaths(l.Root))
             .Any(b => b.Contains("Removed from " + Core.Organising.OrganisePlanner.Safe(LibraryEntry.DefaultName(project)), StringComparison.OrdinalIgnoreCase)));
@@ -200,8 +219,9 @@ public partial class MainViewModel
     {
         target ??= SelectedProject;
         if (Selection.Count == 0) { Status = "Select some assets first."; return; }
-        if (target?.UnityPath == null) { await ChooseUnityProject(); RefreshProjectChoices(); target = SelectedProject; if (target?.UnityPath == null) return; }
-        if (!UnityExporter.IsUnityProject(target.UnityPath)) { Status = $"Can't find the Unity project at {target.UnityPath}."; return; }
+        if (target?.UnityPath == null) { await ChooseProject(ProjectApp.Unity); RefreshProjectChoices(); target = SelectedProject; if (target?.UnityPath == null) return; }
+        var app = target.App; var appName = ProjectApps.Info(app).Name;
+        if (!ProjectApps.IsProject(app, target.UnityPath)) { Status = $"Can't find the {appName} project at {target.UnityPath}."; return; }
         if (SelectedProject != target) SelectedProject = target;
         var project = target.UnityPath;
         var picked = Selection.Where(s => s.View?.Catalogue != null && s.View.Relations != null).GroupBy(s => s.View!).ToList();
@@ -213,22 +233,49 @@ public partial class MainViewModel
             {
                 var v = g.Key;
                 var r = await Task.Run(() => ProjectSync.Link(project, m, v.Paths, v.Catalogue!, g.Select(s => s.Record).ToList(),
-                    a => ProjectSync.Needs(a, v.Catalogue!, v.Relations!, v.Groups), Settings.UnityExportBase, ct), ct);
+                    a => ProjectSync.Needs(a, v.Catalogue!, v.Relations!, v.Groups), Settings.UnityExportBase, ct, app), ct);
                 written += r.Written; there += r.AlreadyThere; problems.AddRange(r.Problems); packages.AddRange(r.PackagesToOpen);
-                materials += ColourMaterials(project, m, v, g.Select(s => s.Record));
+                if (app == ProjectApp.Unity) materials += ColourMaterials(project, m, v, g.Select(s => s.Record));
             }
             foreach (var pkg in packages)
             {
                 try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(pkg) { UseShellExecute = true }); }
                 catch (Exception e) { problems.Add($"couldn't open {Path.GetFileName(pkg)}: {e.Message}"); }
             }
-            Status = $"Linked {Selection.Count} asset(s) to {target.Name}: {written} file(s) copied into Unity" +
+            Status = $"Linked {Selection.Count} asset(s) to {target.Name}: {written} file(s) copied into {appName}" +
                      (there > 0 ? $", {there} already there" : "") +
                      (packages.Count > 0 ? $", {packages.Count} package(s) opened in Unity's import window (not tracked)" : "") +
                      (materials > 0 ? $", {materials} colour material(s) for Unity to make" : "") +
-                     (problems.Count > 0 ? $". {problems.Count} problem(s): {problems[0]}" : ". Switch to Unity and it imports them.");
+                     (problems.Count > 0 ? $". {problems.Count} problem(s): {problems[0]}" : app == ProjectApp.Unity ? ". Switch to Unity and it imports them." : $". {ProjectApps.Info(app).HowToUse}");
         });
         LoadProjectLinks();
+    }
+
+    /// <summary>What sending a whole pack to a project would do, for the check before it's sent. Nothing is written.</summary>
+    public (int Files, long Bytes, int NotUsed, string? Warning) PackSendPreview(PackCard card, ProjectEntry target)
+    {
+        var warning = ProjectAvailability.Warning(card.View.Paths.Root, card.Info);
+        if (card.View.Catalogue == null) return (0, 0, 0, warning);
+        var (files, bytes, notUsed) = ProjectSync.PackSendSize(card.View.Catalogue, card.Info.Key, target.App);
+        return (files, bytes, notUsed, warning);
+    }
+
+    /// <summary>Sends every file of a pack that the project's app uses, as one link (Projects lists it as the pack). Never overwrites.</summary>
+    public async Task SendPack(PackCard card, ProjectEntry target)
+    {
+        var app = target.App; var appName = ProjectApps.Info(app).Name;
+        var project = target.UnityPath;
+        if (project == null || !ProjectApps.IsProject(app, project)) { Status = $"Can't find the {appName} project at {project}. Has the folder moved?"; return; }
+        if (card.View.Catalogue is not { } cat) return;
+        await RunBusy($"Sending {card.Info.Name} to {target.Name}", async ct =>
+        {
+            var m = ProjectSync.Load(project);
+            var r = await Task.Run(() => ProjectSync.LinkPack(project, m, card.View.Paths, cat, card.Info, Settings.UnityExportBase, ct, app), ct);
+            Status = $"Sent {card.Info.Name} to {target.Name}: {r.Written:N0} file(s) copied into {appName}" +
+                     (r.AlreadyThere > 0 ? $", {r.AlreadyThere:N0} already there (never overwritten)" : "") +
+                     (r.Problems.Count > 0 ? $". {r.Problems.Count} problem(s): {r.Problems[0]}" : app == ProjectApp.Unity ? ". Switch to Unity and it imports them." : $". {ProjectApps.Info(app).HowToUse}");
+        });
+        if (SelectedProject == target) LoadProjectLinks();
     }
 
     /// <summary>Colour (texture sheet) models: remember the ticked colours on the link and ask Unity for one material each.
@@ -264,7 +311,8 @@ public partial class MainViewModel
     private async Task SyncProject()
     {
         var project = SelectedProject?.UnityPath;
-        if (project == null || _manifest == null) { Status = "Pick a Unity project first."; return; }
+        if (project == null || _manifest == null) { Status = "Pick a project first."; return; }
+        var app = SelectedProject!.App; var appName = ProjectApps.Info(app).Name;
         if (_manifest.Links.Count == 0)
         {
             Status = "Nothing has been sent to this project, so there are no files to put back. To update the AI list, click ☁ Sync AI catalogue.";
@@ -284,8 +332,8 @@ public partial class MainViewModel
                 {
                     var v = cache.Values.First(x => x?.Catalogue == cat)!;
                     return ProjectSync.Needs(a, cat, v.Relations!, v.Groups);
-                }, Settings.UnityExportBase, ct), ct);
-            foreach (var link in m.Links.Where(l => l.Copies.Any(c => c.Size == ProjectSync.MadeInUnity)).ToList())
+                }, Settings.UnityExportBase, ct, app), ct);
+            foreach (var link in m.Links.Where(l => app == ProjectApp.Unity && l.Copies.Any(c => c.Size == ProjectSync.MadeInUnity)).ToList())
             {
                 var v = cache.GetValueOrDefault(link.Library);
                 var a = v?.Catalogue == null ? null : ProjectSync.Resolve(link, v.Catalogue);
@@ -295,7 +343,7 @@ public partial class MainViewModel
                     ProjectSync.QueueColourMaterials(project, m, link, g, v.Catalogue!); // Unity makes only the missing ones
                 }
             }
-            Status = $"Sync done: {r.Written} file(s) put into Unity, {r.AlreadyThere} already there (never overwritten)" +
+            Status = $"Sync done: {r.Written} file(s) put into {appName}, {r.AlreadyThere} already there (never overwritten)" +
                      (r.Problems.Count > 0 ? $". {r.Problems.Count} problem(s): {r.Problems[0]}" : ".");
         });
         LoadProjectLinks();
@@ -310,11 +358,11 @@ public partial class MainViewModel
         if (chosen.Count == 0) { Status = "Tick the assets to remove from the project first."; return; }
         _plan = ProjectSync.PlanRemoval(project, _manifest, chosen);
         RemovalText = $"Remove {chosen.Count} asset(s) from {SelectedProject!.Name}? " +
-                      $"{_plan.ToMove.Count} file(s) ({CatalogueExporter.Bytes(_plan.Bytes)}) the app copied will be taken out of the Unity project. " +
+                      $"{_plan.ToMove.Count} file(s) ({CatalogueExporter.Bytes(_plan.Bytes)}) the app copied will be taken out of the {SelectedProjectApp.Name} project. " +
                       "They're moved to _ToDelete in your library, not deleted, so Put back can undo it. " +
-                      "Anything in those folders that the app didn't put there stays. If a script or scene uses these assets, Unity will show them as missing." +
+                      $"Anything in those folders that the app didn't put there stays. If a scene uses these assets, {SelectedProjectApp.Name} will show them as missing." +
                       (_plan.Shared.Count > 0 ? $" {_plan.Shared.Count} file(s) stay because another linked asset uses them." : "") +
-                      (_plan.Edited.Count > 0 ? $" {_plan.Edited.Count} file(s) stay because they were changed inside Unity: {string.Join(", ", _plan.Edited.Take(3).Select(Path.GetFileName))}." : "");
+                      (_plan.Edited.Count > 0 ? $" {_plan.Edited.Count} file(s) stay because they were changed inside {SelectedProjectApp.Name}: {string.Join(", ", _plan.Edited.Take(3).Select(Path.GetFileName))}." : "");
         RemovalPending = true;
     }
 
@@ -331,7 +379,8 @@ public partial class MainViewModel
         var lib = new LibraryPaths(Settings.Libraries.Any(l => AppSettings.SamePath(l.Root, first)) || Directory.Exists(first) ? first : Settings.Libraries[0].Root);
         await RunBusy("Removing from " + SelectedProject!.Name, async ct =>
         {
-            var (moved, batch, problems) = await Task.Run(() => ProjectSync.Remove(project, m, plan, lib), ct);
+            var app = SelectedProject!.App;
+            var (moved, batch, problems) = await Task.Run(() => ProjectSync.Remove(project, m, plan, lib, app), ct);
             Status = $"Removed {plan.Links.Count} asset(s) from {SelectedProject!.Name}: {moved} file(s) moved to {Path.GetRelativePath(lib.Root, batch)}." +
                      (problems.Count > 0 ? $" {problems.Count} problem(s): {problems[0]}" : " Click Put back to undo.");
         });
@@ -360,10 +409,39 @@ public partial class MainViewModel
     [RelayCommand] private void TickAllLinks() { var on = ProjectLinks.Any(i => !i.IsChecked); foreach (var i in ProjectLinks) i.IsChecked = on; }
 
     [RelayCommand]
-    private async Task AddProjectFolder()
+    private async Task AddProjectFolder(AppInfo? app)
     {
-        await ChooseUnityProject();
+        await ChooseProject(app?.App ?? ProjectApp.Unity);
         RefreshProjectChoices();
+    }
+
+    /// <summary>Asks for a project folder for <paramref name="app"/> and adds it to the project list (or picks it if it's there).</summary>
+    private async Task ChooseProject(ProjectApp app)
+    {
+        if (app == ProjectApp.Unity) { await ChooseUnityProject(); return; }
+        if (Ui == null) return;
+        var info = ProjectApps.Info(app);
+        var picked = await Ui.PickFolder(info.PickPrompt);
+        if (picked == null) return;
+        var folder = ProjectApps.FindProjectNear(app, picked);
+        if (folder == null)
+        {
+            Status = app == ProjectApp.Godot
+                ? $"No single Godot project found in {picked}. Pick the folder that has project.godot inside it."
+                : $"No single Unreal project found in {picked}. Pick the folder that has your .uproject file inside it.";
+            return;
+        }
+        var existing = Settings.Projects.FirstOrDefault(p => p.UnityPath != null && AppSettings.SamePath(p.UnityPath, folder));
+        if (existing == null)
+        {
+            existing = new ProjectEntry { Name = LibraryEntry.DefaultName(folder), UnityPath = folder, App = app };
+            Settings.Projects.Add(existing);
+            Status = $"Added the {info.Name} project {existing.Name}. {info.HowToUse}";
+        }
+        else Status = $"{existing.Name} is already in your projects (as a {ProjectApps.Info(existing.App).Name} project).";
+        Settings.UnityProject = folder;
+        Settings.Save();
+        UnityProjectText = folder;
     }
 
     [RelayCommand]
