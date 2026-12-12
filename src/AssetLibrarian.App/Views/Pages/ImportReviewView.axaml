@@ -116,6 +116,8 @@
               <HyperlinkButton NavigateUri="{Binding BuildUrl}" Content="{Binding BuildUrl}" Padding="0" FontSize="12"
                                IsVisible="{Binding BuildUrl, Converter={x:Static ObjectConverters.IsNotNull}}"
                                ToolTip.Tip="Open the official licence or store terms in your browser" />
+              <TextBlock Text="{Binding SavedLicenceWarning}" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                         IsVisible="{Binding SavedLicenceWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               <TextBox Text="{Binding BuildNotes}" Watermark="Notes: where you got it, order number, link..." TextWrapping="Wrap" />
               <CheckBox IsChecked="{Binding BuildConfirmed}">
                 <TextBlock Text="I confirm these assets are under this licence" TextWrapping="Wrap" />

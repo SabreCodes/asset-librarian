@@ -168,7 +168,9 @@ public partial class ImportReviewViewModel : DialogBase
         Refresh();
     }
     public string[] Domains => PackDetector.Domains;
-    public string[] LicenceChoices { get; } = LicenceStore.Templates.Select(t => t.Label).ToArray();
+    /// <summary>The built-in licences, then the ones saved from web pages (Tools > Licences from a web page).</summary>
+    public string[] LicenceChoices { get; }
+    [ObservableProperty] private string? _savedLicenceWarning;
 
     [ObservableProperty] private string _header = "";
     [ObservableProperty] private string _name = "";
@@ -230,6 +232,8 @@ public partial class ImportReviewViewModel : DialogBase
         WatchSlots();
         _paths = main.Paths!;
         _cat = main.Catalogue!;
+        LicenceChoices = LicenceStore.Templates.Select(t => t.Label)
+            .Concat(SavedLicences.ImportChoices(_paths, SavedLicences.Load(_paths))).ToArray();
         _audio.Stopped += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => IsPlaying = false);
         CloseRequested += StopSound;
         Next();
@@ -384,6 +388,15 @@ public partial class ImportReviewViewModel : DialogBase
         var tpl = LicenceStore.Template(BuildLabel);
         BuildSummary = tpl?.Summary ?? "";
         BuildUrl = tpl?.Url is { } u ? new Uri(u) : null;
+        SavedLicenceWarning = null;
+        if (tpl == null && SavedLicences.ByName(BuildLabel) is { } saved)
+        {
+            var copy = SavedLicences.Present(_paths, saved).LastOrDefault();
+            BuildSummary = $"Saved from a web page" + (copy != null ? $" on {copy.SavedOn:d MMM yyyy}. The pack will point at that copy in _Licenses." : ".")
+                + " The terms that apply are the ones on the page below.";
+            BuildUrl = Uri.TryCreate(saved.Url, UriKind.Absolute, out var su) ? su : null;
+            SavedLicenceWarning = saved.Warning;
+        }
         r.Tags = Tags.Parse(TagsText);
         r.KeepArchive = KeepArchive;
         r.Source = !AskSource ? SourceChoice.NotAsked : KeepSource ? SourceChoice.KeepInSourceFolder : DiscardSource ? SourceChoice.Discard : SourceChoice.NotAsked;
@@ -401,6 +414,7 @@ public partial class ImportReviewViewModel : DialogBase
             : r.LicenceFromFile != null ? $"✔ Licence: {Path.GetFileName(r.LicenceFromFile)} from your PC, copied into _Licenses"
             : r.CopiedLicence != null ? (r.LicenceConfirmed ? $"✔ Licence: {r.CopiedLicenceName} copied from {r.LicenceCopiedFrom}, saved once in _Licenses"
                                                           : $"✖ Licence copied from {r.LicenceCopiedFrom}: tick to confirm it applies to this pack too")
+            : r.LicenceConfirmed && SavedLicences.ByName(r.Licence) != null ? $"✔ Licence: {r.Licence}, your saved copy in _Licenses"
             : r.LicenceConfirmed ? $"✔ Licence: {r.Licence}. A licence file will be written into _Licenses"
             : "✖ No licence yet";
         Destination = $"{r.Destination}" + (r.HasUnityPackage ? $"   ·   Unity packages go to {PackDetector.UnityPackagesFolder}/{OrganisePlanner.Safe(r.Vendor)}" : "");

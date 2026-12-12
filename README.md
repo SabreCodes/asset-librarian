@@ -53,6 +53,9 @@ own, shows it before you open anything, keeps every pack's licence attached, and
   for you.
 - **Tools.** Tidy up into `Domain/Author/Pack/...` (previewed first, undoable), find duplicates, split multi-model
   FBX/OBJ files, and copy-and-paste download helpers for stores whose terms allow them.
+- **Licences from a web page.** Save a seller's licence page (by link, pasted text or a saved PDF/page) as a dated,
+  word-for-word copy in `_Licenses`, tick any restrictions yourself, and pick it when importing. "Check for changes"
+  keeps a new dated copy if the terms change; the app never summarises them.
 - **Optional AI catalogue.** Upload *lists* of your assets (never the files) to your own GitHub repos, so an AI
   assistant can tell you what you already have, even with your PC off. Off until you set it up. Link libraries, vendors
   or packs to a project and its list also shows what that project *could* use (marked Sent or Available), with licence

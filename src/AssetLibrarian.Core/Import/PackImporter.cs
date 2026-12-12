@@ -366,6 +366,12 @@ public static partial class PackImporter
             licenceBytes = r.CopiedLicence;
             licenceName = $"{r.Vendor} - {r.Name} - {r.CopiedLicenceName ?? "licence.txt"}";
         }
+        else if (SavedLicences.ByName(SavedLicences.Load(paths), r.Licence) is { } saved && SavedLicences.LatestCopy(paths, saved) is { } copy)
+        {
+            // A licence saved from a web page (Tools): the pack points at its newest dated copy, already in _Licenses.
+            licenceBytes = copy.Bytes;
+            licenceName = copy.Name;
+        }
         else
         {
             licenceBytes = Encoding.UTF8.GetBytes(LicenceStore.BuildText(r.Licence, r.Vendor == "Unknown" ? null : r.Vendor, r.LicenceNotes, r.Name, now));

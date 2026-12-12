@@ -90,7 +90,7 @@ public static class BatchSettings
             to.CopiedLicence = bytes;
             to.CopiedLicenceName = from.LicenceFromFile != null ? Path.GetFileName(from.LicenceFromFile) : Path.GetFileName(from.LicenceEntry!);
         }
-        else if (from.Licence is "Unknown" or "" || LicenceStore.Template(from.Licence) == null)
+        else if (from.Licence is "Unknown" or "" || (LicenceStore.Template(from.Licence) == null && SavedLicences.ByName(from.Licence) == null))
             return "The source pack has no licence chosen yet, so there was nothing to copy.";
         else
         {
@@ -125,7 +125,10 @@ public static class BatchSettings
     {
         if (r.Readme?.Warning is { } w) return w;
         if (ReadmeScanner.RestrictionIn(r.LicenceText) is { } own) return own;
-        if (r.CopiedLicence != null && ReadmeScanner.RestrictionIn(System.Text.Encoding.UTF8.GetString(r.CopiedLicence)) is { } copied) return copied;
+        // A licence saved from a web page: red only for the restrictions the user ticked, never from scanning its text.
+        if (!HasOwnLicence(r) && SavedLicences.ByName(r.Licence) is { } saved) return saved.Warning;
+        if (r.CopiedLicence != null && System.Text.Encoding.UTF8.GetString(r.CopiedLicence) is var copiedText && !SavedLicences.IsSnapshotText(copiedText)
+            && ReadmeScanner.RestrictionIn(copiedText) is { } copied) return copied;
         return ReadmeScanner.RestrictionIn(r.Licence);
     }
 
