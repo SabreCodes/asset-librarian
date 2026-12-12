@@ -189,6 +189,85 @@
               </Border>
               <Border Classes="card">
                 <StackPanel Spacing="6">
+                  <TextBlock Text="🔗 Licences from a web page" FontWeight="SemiBold" />
+                  <TextBlock Classes="dim" TextWrapping="Wrap" Text="Save a site's or seller's licence page so you can pick it when you import a pack. The app keeps the link, your name for it, the date, and a copy of the page text exactly as it was (in _Licenses). It never writes its own summary: the terms that apply are the ones on the page. Nothing is uploaded." />
+                  <TextBlock Text="1. Web address of the licence page" FontSize="12" />
+                  <TextBox Text="{Binding NewLicenceUrl}" Watermark="https://example.com/licence" />
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button Classes="accent" Command="{Binding ReadLicencePageCommand}"><TextBlock Text="Read the page" /></Button>
+                    <Button Command="{Binding PickSavedLicenceFileCommand}" ToolTip.Tip="A page you saved from your browser (Ctrl+S), a PDF of it (Print > Save as PDF), or a text file"><TextBlock Text="Pick a saved file…" /></Button>
+                  </StackPanel>
+                  <Expander Header="The site won't let the app read it? Paste the text instead" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="6">
+                      <TextBlock Classes="dim" TextWrapping="Wrap" FontSize="12" Text="Open the page in your browser, click on the page, press Ctrl+A (select all) then Ctrl+C (copy). Click in the box below and press Ctrl+V (paste)." />
+                      <TextBox Text="{Binding NewLicencePaste}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="90" MaxHeight="220" Watermark="Paste the licence page text here" />
+                      <Button Command="{Binding UsePastedLicenceCommand}" HorizontalAlignment="Left"><TextBlock Text="Use pasted text" /></Button>
+                    </StackPanel>
+                  </Expander>
+                  <SelectableTextBlock Text="{Binding NewLicenceStatus}" TextWrapping="Wrap" FontSize="12" Classes="dim"
+                                       IsVisible="{Binding NewLicenceStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <ui:InfoBar Severity="Warning" IsOpen="{Binding NewLicenceProblem}" IsClosable="False" Title="Couldn't use that" Message="{Binding NewLicenceProblemText}" />
+                  <StackPanel Spacing="6" IsVisible="{Binding NewLicenceReady}">
+                    <TextBlock Text="2. What the app read (check it's the licence)" FontSize="12" IsVisible="{Binding NewLicencePreview, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                    <Border BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" CornerRadius="4" MaxHeight="220"
+                            IsVisible="{Binding NewLicencePreview, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                      <ScrollViewer><SelectableTextBlock Text="{Binding NewLicencePreview}" TextWrapping="Wrap" FontSize="12" Margin="8" /></ScrollViewer>
+                    </Border>
+                    <Border Background="{DynamicResource SystemFillColorCautionBackgroundBrush}" CornerRadius="4" Padding="8"
+                            IsVisible="{Binding NewLicenceHints, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                      <SelectableTextBlock Text="{Binding NewLicenceHints}" TextWrapping="Wrap" FontSize="12" />
+                    </Border>
+                    <TextBlock Text="3. Your name for it (shown in the import licence list)" FontSize="12" />
+                    <TextBox Text="{Binding NewLicenceName}" Watermark="e.g. Kenney licence" />
+                    <TextBlock Text="4. Tick anything the terms say (packs get a red warning)" FontSize="12" />
+                    <CheckBox IsChecked="{Binding NewLicenceNotCommercial}" Content="Not for commercial use" />
+                    <CheckBox IsChecked="{Binding NewLicenceNoChanges}" Content="No changes allowed" />
+                    <CheckBox IsChecked="{Binding NewLicencePersonalOnly}" Content="Personal use only" />
+                    <Button Classes="accent" Command="{Binding SaveNewLicenceCommand}" HorizontalAlignment="Left"><TextBlock Text="{Binding NewLicenceSaveText}" /></Button>
+                  </StackPanel>
+                  <TextBlock Text="{Binding SavedLicencesText}" FontWeight="SemiBold" Margin="0,8,0,0" />
+                  <ItemsControl ItemsSource="{Binding SavedLicenceRows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Border BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" CornerRadius="4" Padding="10" Margin="0,0,0,6">
+                          <StackPanel Spacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                              <TextBox Text="{Binding Name}" MinWidth="260" />
+                              <Button Command="{Binding RenameCommand}"><TextBlock Text="Rename" /></Button>
+                            </StackPanel>
+                            <SelectableTextBlock Text="{Binding Info}" TextWrapping="Wrap" FontSize="12" Classes="dim" />
+                            <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SystemFillColorCriticalBrush}" IsVisible="{Binding HasWarning}" />
+                            <WrapPanel>
+                              <CheckBox IsChecked="{Binding NotCommercial}" Content="Not for commercial use" Margin="0,0,12,0" />
+                              <CheckBox IsChecked="{Binding NoChanges}" Content="No changes allowed" Margin="0,0,12,0" />
+                              <CheckBox IsChecked="{Binding PersonalOnly}" Content="Personal use only" Margin="0,0,12,0" />
+                              <CheckBox IsChecked="{Binding OfferOnImport}" Content="Offer on import" />
+                            </WrapPanel>
+                            <ItemsControl ItemsSource="{Binding Copies}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                  <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="{Binding Label}" FontSize="12" VerticalAlignment="Center" />
+                                    <Button Command="{Binding OpenCommand}" Padding="6,2" ToolTip.Tip="Open this saved copy"><TextBlock Text="Open" FontSize="12" /></Button>
+                                  </StackPanel>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <WrapPanel>
+                              <Button Command="{Binding CheckForChangesCommand}" Margin="0,0,8,4" ToolTip.Tip="Reads the page again. If the text changed, a new dated copy is saved beside the old one (never over it)."><TextBlock Text="Check for changes" /></Button>
+                              <Button Command="{Binding OpenPageCommand}" Margin="0,0,8,4"><TextBlock Text="Open the page" /></Button>
+                              <Button Command="{Binding RemoveCommand}" Margin="0,0,8,4" ToolTip.Tip="Moves its saved copies to _ToDelete. Only for licences no pack uses. Undo on the History page brings it back."><TextBlock Text="Remove" /></Button>
+                            </WrapPanel>
+                            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="12" IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                          </StackPanel>
+                        </Border>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="6">
                   <TextBlock Text="📜 Duplicate licences" FontWeight="SemiBold" />
                   <TextBlock Classes="dim" TextWrapping="Wrap" Text="Older versions could save the same licence into _Licenses once per pack (for example 'Synty EULA licence (83).txt'). This keeps one copy of each licence, points every pack at it, and moves the extra copies to _ToDelete. Only copies with exactly the same wording count as the same. Check shows the list first." />
                   <StackPanel Orientation="Horizontal" Spacing="8">

@@ -100,6 +100,7 @@ public partial class MainWindow : AppWindow, IUiHost
             case "deletes": vm.RefreshBins(); break;
             case "settings": if (!SettingsPage.HasResult) _ = ShowSettingsPage(); break;
             case "tools":
+                vm.RefreshSavedLicences();
                 var found = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(vm.Settings.BlenderPath);
                 BlenderState.Text = found != null ? $"Blender: {found}" : "Blender not found. Install it from blender.org, or set its path in Settings.";
                 break;

@@ -110,6 +110,48 @@ if (args[0] == "token")
     return 0;
 }
 
+// "weblicence <library> <outDir> <archive>": Tools > Licences from a web page: a refused page, pasted text with its
+// suggestions, the saved list, then an import review with that licence chosen (red because "Not for commercial use" is ticked).
+if (args[0] == "weblicence")
+{
+    var wvm = new MainViewModel();
+    var ww = new MainWindow { DataContext = wvm, Width = 1500, Height = 1100 };
+    ww.Show();
+    wvm.OpenLibrary(args[1]);
+    Pump(800);
+    ww.Navigate("tools");
+    Pump(800);
+    void ScrollToCard()
+    {
+        var head = ww.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>().FirstOrDefault(t => t.Text?.StartsWith("🔗 Licences from") == true);
+        var sv = head?.GetVisualAncestors().OfType<Avalonia.Controls.ScrollViewer>().FirstOrDefault();
+        if (head != null && sv?.Content is Avalonia.Visual c && head.TranslatePoint(new Avalonia.Point(0, 0), c) is { } p0)
+            sv.Offset = new Avalonia.Vector(0, p0.Y - 20);
+    }
+    wvm.NewLicenceUrl = "https://example.com/asset-licence";
+    // What a site that blocks apps looks like (no network here, so the message is shown as the app would show it).
+    typeof(MainViewModel).GetMethod("ShowLicenceRead", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+        .Invoke(wvm, new object[] { new AssetLibrarian.Core.Organising.LicenceFetch(null, "The site refused to let the app read the page (error 403 Forbidden). Some sites only allow web browsers." + AssetLibrarian.Core.Organising.SavedLicences.PasteTip) });
+    Pump(800); ScrollToCard(); Pump(800);
+    Save(ww, Path.Combine(args[2], "1-refused.png"));
+    wvm.NewLicencePaste = "Example Asset Licence\n\nYou may use these assets in personal and commercial games.\nYou may not resell or redistribute the assets on their own.\nThe assets are not for use in non-commercial datasets or AI training.\nCredit is appreciated but not required.\n\nHome | Store | Contact";
+    wvm.UsePastedLicenceCommand.Execute(null);
+    wvm.NewLicenceName = "Example licence";
+    wvm.NewLicenceNotCommercial = true;
+    Pump(800); ScrollToCard(); Pump(800);
+    Save(ww, Path.Combine(args[2], "2-pasted.png"));
+    wvm.SaveNewLicenceCommand.Execute(null);
+    Pump(800); ScrollToCard(); Pump(800);
+    Save(ww, Path.Combine(args[2], "3-saved-list.png"));
+    var review = new ImportReviewViewModel(wvm, new List<string> { args[3] });
+    _ = ww.ShowImportReview(review);
+    Pump(1500);
+    review.BuildLabel = "Example licence";
+    Pump(1000);
+    Save(ww, Path.Combine(args[2], "4-import-choice.png"));
+    return 0;
+}
+
 // "licences <library> <outDir>": Tools > Duplicate licences: the check, then after keeping one copy of each.
 if (args[0] == "licences")
 {

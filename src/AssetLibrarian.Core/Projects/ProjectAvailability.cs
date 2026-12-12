@@ -2,6 +2,7 @@ using System.Text;
 using AssetLibrarian.Core.Export;
 using AssetLibrarian.Core.Import;
 using AssetLibrarian.Core.Model;
+using AssetLibrarian.Core.Organising;
 
 namespace AssetLibrarian.Core.Projects;
 
@@ -42,7 +43,10 @@ public static class ProjectAvailability
     {
         if (ReadmeScanner.RestrictionIn(pack.Licence) is { } w) return w;
         if (ReadmeScanner.RestrictionIn(pack.Notes) is { } n) return n;
-        if (LicenceText(libraryRoot, pack) is { } text && ReadmeScanner.RestrictionIn(text) is { } t) return t;
+        // A licence saved from a web page: only the restrictions the user ticked count, not words found in the page.
+        var saved = SavedLicences.Cached(new LibraryPaths(libraryRoot));
+        if ((SavedLicences.ByFile(saved, pack.LicenceFile) ?? SavedLicences.ByName(saved, pack.Licence)) is { } s) return s.Warning;
+        if (LicenceText(libraryRoot, pack) is { } text && !SavedLicences.IsSnapshotText(text) && ReadmeScanner.RestrictionIn(text) is { } t) return t;
         if (string.IsNullOrWhiteSpace(pack.Licence) || pack.Licence.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
             return "No licence recorded for this pack: check its terms before using it.";
         return null;
