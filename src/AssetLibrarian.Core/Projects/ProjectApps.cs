@@ -159,6 +159,38 @@ public static class ProjectApps
         };
     }
 
+    /// <summary>
+    /// Targets for a set of files going to an app other than Unity, with no two files on one path: when files with the same
+    /// name and kind come from different folders of a pack, all but the first (by id) get their source folder added to the
+    /// name, e.g. Tree_01 (Forest).png. The same files always get the same names.
+    /// </summary>
+    public static Dictionary<string, string> UniqueTargets(IEnumerable<AssetRecord> assets, ProjectApp app, IReadOnlyDictionary<string, PackInfo> packs)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var groups = assets.DistinctBy(a => a.Id, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(a => TargetFor(app, a, packs.GetValueOrDefault(a.PackKey)), StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var g in groups) { taken.Add(g.Key); }
+        foreach (var g in groups)
+        {
+            var ordered = g.OrderBy(a => a.Id, StringComparer.OrdinalIgnoreCase).ToList();
+            result[ordered[0].Id] = g.Key;
+            foreach (var a in ordered.Skip(1))
+            {
+                var dir = Path.GetDirectoryName(g.Key)!.Replace('\\', '/');
+                var stem = Path.GetFileNameWithoutExtension(g.Key);
+                var ext = Path.GetExtension(g.Key);
+                var src = (a.InnerPath ?? a.Path).Replace('\\', '/');
+                var folder = OrganisePlanner.Safe(Path.GetFileName(Path.GetDirectoryName(src)?.Replace('\\', '/') ?? "") is { Length: > 0 } f ? f : "copy");
+                var candidate = $"{dir}/{stem} ({folder}){ext}";
+                for (int n = 2; taken.Contains(candidate); n++) candidate = $"{dir}/{stem} ({folder} {n}){ext}";
+                taken.Add(candidate);
+                result[a.Id] = candidate;
+            }
+        }
+        return result;
+    }
+
     /// <summary>The only folder the app ever takes its copies out of again (Remove from project).</summary>
     public static string RemovalRoot(ProjectApp app, string project) => app switch
     {

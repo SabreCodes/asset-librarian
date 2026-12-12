@@ -103,7 +103,10 @@ public static class UnityExporter
         var unity = app == ProjectApp.Unity;
         var report = new ExportReport();
         var packs = cat.PackIndex();
-        string Target(AssetRecord a) => ProjectApps.TargetFor(app, a, packs.GetValueOrDefault(a.PackKey), exportBase);
+        // Other apps get a flat Vendor/Pack/Type layout, so two files with the same name from different folders of a pack
+        // would land on one path: those get their folder added to the name (always the same way, so Put back finds them).
+        var unique = unity ? null : ProjectApps.UniqueTargets(assets.Where(a => ProjectApps.Accepts(app, a)), app, packs);
+        string Target(AssetRecord a) => unique?.GetValueOrDefault(a.Id) ?? ProjectApps.TargetFor(app, a, packs.GetValueOrDefault(a.PackKey), exportBase);
         int i = 0;
 
         // Loose files.
@@ -159,10 +162,13 @@ public static class UnityExporter
             try
             {
                 var res = UnityPackageReader.Extract(paths.Full(g.Key), g.Select(a => a.UnityGuid!).ToHashSet(StringComparer.OrdinalIgnoreCase), project, null, ct);
+                // Each file knows the library entry it came from (by its path in the package), so deleting the pack finds them.
+                var byInner = g.Where(a => a.InnerPath != null).GroupBy(a => a.InnerPath!, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(x => x.Key, x => x.First().Id, StringComparer.OrdinalIgnoreCase);
                 report.Written.AddRange(res.Written);
                 report.Skipped.AddRange(res.Skipped.Select(s => s + " (already in project)"));
-                report.Placed.AddRange(res.Written.Select(w => new PlacedFile(w, true, null)));
-                report.Placed.AddRange(res.Skipped.Select(w => new PlacedFile(w, false, null)));
+                report.Placed.AddRange(res.Written.Select(w => new PlacedFile(w, true, byInner.GetValueOrDefault(w))));
+                report.Placed.AddRange(res.Skipped.Select(w => new PlacedFile(w, false, byInner.GetValueOrDefault(w))));
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or InvalidOperationException)
             {

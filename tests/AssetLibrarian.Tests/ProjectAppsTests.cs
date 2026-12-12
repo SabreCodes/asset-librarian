@@ -162,6 +162,41 @@ public class ProjectAppsTests : IDisposable
     }
 
     [Fact]
+    public void Same_named_files_from_different_folders_both_arrive_and_keep_their_names_on_put_back()
+    {
+        var (paths, _, rel) = Setup();
+        var other = Path.Combine(Lib, "3D", "Kenney", "Cars", "Trucks", "Textures");
+        Directory.CreateDirectory(other);
+        File.WriteAllBytes(Path.Combine(other, "Paint.png"), new byte[] { 0x89, 0x50, 0x4E, 0x47, 9, 9 });
+        var cat = new Scanner(Lib).Scan(null);
+        var folder = Path.Combine(_tmp, "Blend");
+        Directory.CreateDirectory(folder);
+        var m = ProjectSync.Load(folder);
+        ProjectSync.LinkPack(folder, m, paths, cat, Pack(cat, "Cars"), app: ProjectApp.Blender);
+        var textures = Files(folder).Where(f => f.Contains("/Textures/")).ToList();
+        Assert.Equal(2, textures.Count);
+        Assert.Contains("Kenney/Cars/Textures/Paint.png", textures);
+        Assert.Contains("Kenney/Cars/Textures/Paint (Textures).png", textures);
+        File.Delete(Path.Combine(folder, "Kenney/Cars/Textures/Paint (Textures).png"));
+        var r = ProjectSync.Sync(folder, m, _ => (paths, cat), (a, _, c) => ProjectSync.Needs(a, c, rel), app: ProjectApp.Blender);
+        Assert.Equal(1, r.Written);
+        Assert.Equal(textures, Files(folder).Where(f => f.Contains("/Textures/")).ToList());
+    }
+
+    [Fact]
+    public void Unity_package_files_sent_to_unity_know_their_library_entry_so_deleting_the_pack_finds_them()
+    {
+        var (paths, cat, _) = Setup();
+        var proj = MakeProject(ProjectApp.Unity);
+        var m = ProjectSync.Load(proj);
+        ProjectSync.LinkPack(proj, m, paths, cat, Pack(cat, "Town"));
+        var copies = m.Links.Single().Copies.Where(c => !c.Rel.EndsWith(".meta")).ToList();
+        Assert.NotEmpty(copies);
+        var townIds = cat.Assets.Where(a => a.PackKey == Pack(cat, "Town").Key).Select(a => a.Id).ToHashSet();
+        Assert.All(copies, c => Assert.Contains(c.SourceId!, townIds));
+    }
+
+    [Fact]
     public void Video_editors_get_only_sound_video_and_pictures()
     {
         var (paths, cat, _) = Setup();
