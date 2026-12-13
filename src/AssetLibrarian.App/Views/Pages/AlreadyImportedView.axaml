@@ -1,0 +1,39 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AssetLibrarian.App.Views.Pages.AlreadyImportedView">
+  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Margin="28,20,28,20" MaxWidth="1100" HorizontalAlignment="Left">
+    <StackPanel Grid.Row="0" Spacing="14">
+      <Button Content="← Cancel import" Command="{Binding DismissCommand}" ToolTip.Tip="Leave without importing anything" />
+      <TextBlock Text="Already in your library" Classes="title" FontSize="24" />
+      <TextBlock Text="{Binding Intro}" TextWrapping="Wrap" />
+    </StackPanel>
+    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10" Margin="0,14,0,0" IsVisible="{Binding ShowSetAll}">
+      <TextBlock Text="Set all to" VerticalAlignment="Center" FontWeight="SemiBold" />
+      <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding SetAll}" MinWidth="160" PlaceholderText="Choose..."
+                ToolTip.Tip="Changes every pack below. You can still change single packs after." />
+    </StackPanel>
+    <TextBlock Grid.Row="2" Text="Packs imported before" FontWeight="SemiBold" Margin="0,16,0,6" />
+    <Border Grid.Row="3" Classes="card" Padding="0" VerticalAlignment="Top">
+      <ScrollViewer>
+        <ItemsControl ItemsSource="{Binding Rows}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Grid ColumnDefinitions="*,Auto" Margin="14,8,14,8">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{Binding Label}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Reason}" Classes="dim" FontSize="12" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding Earlier}" Classes="dim" FontSize="12" TextWrapping="Wrap" />
+                </StackPanel>
+                <ComboBox Grid.Column="1" ItemsSource="{Binding Choices}" SelectedItem="{Binding Choice}" MinWidth="160"
+                          VerticalAlignment="Center" Margin="12,0,0,0" />
+              </Grid>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Border>
+    <TextBlock Grid.Row="4" Text="{Binding Explain}" Classes="dim" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0" />
+    <Button Grid.Row="5" Classes="accent" Content="Continue" Command="{Binding ContinueCommand}" HorizontalAlignment="Left" Margin="0,14,0,0"
+            ToolTip.Tip="Skipped packs are left out. The rest go on to the import review, where nothing changes until you import." />
+  </Grid>
+</UserControl>

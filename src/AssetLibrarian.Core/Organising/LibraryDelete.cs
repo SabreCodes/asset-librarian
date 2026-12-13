@@ -71,6 +71,22 @@ public static class LibraryDelete
         return plan;
     }
 
+    /// <summary>Several plans as one (e.g. several picked packs), so they move in one batch and one Put back brings them all back.</summary>
+    public static DeletePlan Combine(IEnumerable<DeletePlan> plans, string label)
+    {
+        var all = new DeletePlan { Label = label };
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in plans)
+        {
+            foreach (var f in p.Files) if (seen.Add(f)) all.Files.Add(f);
+            foreach (var id in p.Ids) all.Ids.Add(id);
+            foreach (var k in p.KeptShared) if (!all.KeptShared.Contains(k, StringComparer.OrdinalIgnoreCase)) all.KeptShared.Add(k);
+            all.Skipped.AddRange(p.Skipped);
+            all.Bytes += p.Bytes;
+        }
+        return all;
+    }
+
     private static IEnumerable<string> Members(AssetGroup g) =>
         g.RelatedIds.Concat(g.Variants?.SelectMany(v => v.TextureIds) ?? Enumerable.Empty<string>())
             .Concat(g.Shapes?.Select(s => s.AssetId) ?? Enumerable.Empty<string>()); // the open book goes with the closed one

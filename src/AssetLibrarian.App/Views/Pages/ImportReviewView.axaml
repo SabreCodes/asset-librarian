@@ -9,6 +9,8 @@
     <StackPanel DockPanel.Dock="Top" Spacing="2" Margin="0,0,0,10">
       <TextBlock Text="Import review" Classes="title" />
       <TextBlock Text="{Binding Header}" Classes="dim" />
+      <TextBlock Text="{Binding DuplicateNote}" Foreground="#E0A030" FontWeight="SemiBold" TextWrapping="Wrap"
+                 IsVisible="{Binding DuplicateNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
     </StackPanel>
 
     <!-- Bottom: what's missing + actions -->

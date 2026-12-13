@@ -61,7 +61,7 @@ public partial class PacksPage : UserControl
     private MainViewModel Vm => (MainViewModel)DataContext!;
 
     /// <summary>The right-click menu of a pack card. On one of several picked cards it acts on all the picked packs
-    /// (Delete and Edit details stay one pack at a time).</summary>
+    /// (Edit details stays one pack at a time).</summary>
     public IList<MenuEntry?> MenuFor(PackCard card)
     {
         var picked = Vm.PickedPackCards;
@@ -73,7 +73,9 @@ public partial class PacksPage : UserControl
                 null,
                 new($"📤 Send {picked.Count} whole packs to", null, Children: SendTargets(picked)),
                 null,
-                new("✏ Edit details and 🗑 Delete: right-click one pack on its own", null, Enabled: false),
+                new("✏ Edit details: right-click one pack on its own", null, Enabled: false),
+                null,
+                new($"🗑 Delete {picked.Count} packs…", () => Vm.AskDeletePacks(picked)),
             };
         return OneMenu(card);
     }

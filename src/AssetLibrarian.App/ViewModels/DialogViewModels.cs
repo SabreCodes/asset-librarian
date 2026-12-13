@@ -26,6 +26,7 @@ public interface IUiHost
     Task ShowBlendReview(BlendReviewViewModel vm);
     Task ShowLinkVariants(LinkVariantsViewModel vm);
     Task ShowLooseImport(LooseImportViewModel vm);
+    Task ShowAlreadyImported(AlreadyImportedViewModel vm);
     Task<List<string>> PickFiles(string title, string[] patterns);
     /// <summary>A pop-up with a question and two buttons; true when the first (main) button was clicked.</summary>
     Task<bool> Ask(string title, string message, string yes, string no);

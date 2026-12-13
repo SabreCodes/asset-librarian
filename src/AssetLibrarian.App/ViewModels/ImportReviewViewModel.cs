@@ -173,6 +173,8 @@ public partial class ImportReviewViewModel : DialogBase
     [ObservableProperty] private string? _savedLicenceWarning;
 
     [ObservableProperty] private string _header = "";
+    /// <summary>"Replaces X" / "A copy of X" for a pack that was imported before, or null.</summary>
+    [ObservableProperty] private string? _duplicateNote;
     [ObservableProperty] private string _name = "";
     [ObservableProperty] private string _vendor = "";
     [ObservableProperty] private string _domain = "Mixed";
@@ -305,6 +307,7 @@ public partial class ImportReviewViewModel : DialogBase
         var label = r.IsLoose ? $"{r.Entries.Count} picked file(s)" + (r.ExistingPackId != null ? $", added to {r.Name}" : "") : Path.GetFileName(r.OriginalPath ?? r.SourcePath);
         Header = $"Pack {_index + 1} of {Slots.Count}:  {label}  ({CatalogueExporter.Bytes(r.SourceBytes)})"
                  + (r.Groups.Count > 0 ? $"  ·  {r.Groups.Count} model(s) from the grouping screen" : "");
+        DuplicateNote = r.DuplicateNote;
         _name = r.Name; _vendor = r.Vendor; _domain = r.Domain; _origin = r.Origin ?? "";
         _tagsText = string.Join(", ", r.Tags);
         OnPropertyChanged(nameof(Name)); OnPropertyChanged(nameof(Vendor)); OnPropertyChanged(nameof(Domain)); OnPropertyChanged(nameof(TagsText)); OnPropertyChanged(nameof(Origin));
@@ -818,7 +821,7 @@ public partial class ImportReviewViewModel : DialogBase
                 foreach (var (alias, chosen) in learned) _main.Settings.AuthorAliases[alias] = chosen;
                 try { _main.Settings.Save(); } catch (Exception) { }
             }
-            _done.Add($"✔ {r.Name}: {res.Written} file(s) to {r.Destination}" + (res.Problems.Count > 0 ? $" ({res.Problems.Count} problem(s): {res.Problems[0]})" : ""));
+            _done.Add($"✔ {r.Name}: {res.Written} file(s) to {r.Destination}" + (res.Replaced > 0 ? $" (the old pack's {res.Replaced} file(s) moved to _ToDelete)" : "") + (res.Problems.Count > 0 ? $" ({res.Problems.Count} problem(s): {res.Problems[0]})" : ""));
             slot.State = SlotState.Imported;
             slot.Note = $"{res.Written} file(s) imported";
             slot.RefreshStatus();
