@@ -277,6 +277,42 @@
                   <SelectableTextBlock Text="{Binding LicenceFixText}" TextWrapping="Wrap" FontSize="12" IsVisible="{Binding LicenceFixText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
               </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="📦 Duplicate packs" FontWeight="SemiBold" />
+                  <TextBlock Classes="dim" TextWrapping="Wrap" Text="Finds packs you imported more than once (same file, or same author and name), for example a second copy in a folder ending in (2). Tick the copies to remove: they move to _ToDelete in one go, and Put back brings them all back. Each pack always keeps at least one copy. Check shows the list first." />
+                  <WrapPanel>
+                    <Button Command="{Binding CheckDuplicatePacksCommand}" Margin="0,0,8,4"><TextBlock Text="Check" /></Button>
+                    <Button Command="{Binding TickNewerDuplicatePacksCommand}" IsVisible="{Binding DuplicatePacksFound}" Margin="0,0,8,4"
+                            ToolTip.Tip="Ticks every copy except the oldest one of each pack"><TextBlock Text="Tick all but the oldest" /></Button>
+                    <Button Command="{Binding UntickDuplicatePacksCommand}" IsVisible="{Binding DuplicatePacksFound}" Margin="0,0,8,4"><TextBlock Text="Untick all" /></Button>
+                    <Button Classes="accent" Command="{Binding RemoveDuplicatePacksCommand}" IsVisible="{Binding DuplicatePacksFound}" IsEnabled="{Binding CanRemoveDuplicatePacks}" Margin="0,0,8,4"><TextBlock Text="{Binding RemoveDuplicatePacksText}" /></Button>
+                  </WrapPanel>
+                  <SelectableTextBlock Text="{Binding DuplicatePacksText}" TextWrapping="Wrap" FontSize="12" IsVisible="{Binding DuplicatePacksText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <ItemsControl ItemsSource="{Binding DuplicatePackSets}" IsVisible="{Binding DuplicatePacksFound}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <StackPanel Spacing="2" Margin="0,6,0,0">
+                          <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                          <TextBlock Text="{Binding Reason}" Classes="dim" FontSize="12" />
+                          <ItemsControl ItemsSource="{Binding Rows}">
+                            <ItemsControl.ItemTemplate>
+                              <DataTemplate>
+                                <CheckBox IsChecked="{Binding Ticked}" Margin="12,0,0,0">
+                                  <StackPanel>
+                                    <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Detail}" Classes="dim" FontSize="12" />
+                                  </StackPanel>
+                                </CheckBox>
+                              </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                          </ItemsControl>
+                        </StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </Border>
             </StackPanel>
           </pages:ToolPage.Actions>
         </pages:ToolPage>

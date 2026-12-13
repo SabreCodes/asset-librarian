@@ -11,6 +11,9 @@ public enum DuplicateChoice { Skip, Overwrite, MakeCopy }
 /// <summary>A pack being imported that matches one already in the library, and why it matched.</summary>
 public sealed record DuplicateMatch(ImportedPack Earlier, string Reason);
 
+/// <summary>Packs in the library more than once, oldest first, and why they count as the same.</summary>
+public sealed record DuplicatePackSet(List<ImportedPack> Packs, string Reason);
+
 /// <summary>
 /// Spots packs that were imported before, so a batch doesn't quietly make "Pack (2)" copies.
 ///
@@ -101,9 +104,7 @@ public static class AlreadyImported
         var plan = new DeletePlan { Label = $"Replaced by a new import of {earlier.Name}" };
         var live = earlier.Files.Append(earlier.KeptArchive).OfType<string>().Where(f => !PackDetector.InQuarantine(f)).ToList();
         // The pack's own folder (Domain/Vendor/Pack): everything the Packs page shows for it.
-        var folder = live.Select(PackDetector.PackKeyFor)
-            .Where(k => k.Split('/') is { Length: 3 } s && PackDetector.Domains.Contains(s[0], StringComparer.OrdinalIgnoreCase))
-            .GroupBy(k => k, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
+        var folder = FolderOf(earlier);
         if (folder != null && cat.Packs.FirstOrDefault(p => p.Key.Equals(folder, StringComparison.OrdinalIgnoreCase)) is { } pack)
         {
             var whole = LibraryDelete.PlanPack(pack, cat);
@@ -122,6 +123,83 @@ public static class AlreadyImported
             plan.Bytes += fi.Length;
             plan.Ids.Add(AssetRecord.MakeId(f, null));
         }
+    }
+
+    /// <summary>The library folder (Domain/Vendor/Pack) most of an import's files are in, or null.</summary>
+    public static string? FolderOf(ImportedPack p) =>
+        p.Files.Append(p.KeptArchive).OfType<string>().Where(f => !PackDetector.InQuarantine(f)).Select(PackDetector.PackKeyFor)
+            .Where(k => k.Split('/') is { Length: 3 } s && PackDetector.Domains.Contains(s[0], StringComparer.OrdinalIgnoreCase))
+            .GroupBy(k => k, StringComparer.OrdinalIgnoreCase).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault();
+
+    /// <summary>
+    /// Tools > Duplicate packs: imports already in the library more than once (same archive name and size, or same author
+    /// and name), each set oldest first. Imports that share one folder count as one pack (files added to it later).
+    /// Nothing is touched here.
+    /// </summary>
+    public static List<DuplicatePackSet> FindSets(Catalogue cat, LibraryPaths paths)
+    {
+        var live = cat.Imported.Where(p => StillInLibrary(p, paths)).OrderBy(p => p.ImportedUtc).ToList();
+        // One entry per pack folder: the oldest import that made it.
+        var byFolder = new Dictionary<string, ImportedPack>(StringComparer.OrdinalIgnoreCase);
+        var packs = new List<ImportedPack>();
+        foreach (var p in live)
+        {
+            var folder = FolderOf(p) ?? "id:" + p.Id;
+            if (byFolder.TryAdd(folder, p)) packs.Add(p);
+        }
+        // Join packs that share a file key or a name key (union-find).
+        var parent = Enumerable.Range(0, packs.Count).ToArray();
+        int Find(int i) => parent[i] == i ? i : parent[i] = Find(parent[i]);
+        var firstWithKey = new Dictionary<string, int>(StringComparer.Ordinal);
+        var why = new Dictionary<(int, int), string>();
+        for (int i = 0; i < packs.Count; i++)
+        {
+            var p = packs[i];
+            var keys = new List<(string Key, string Reason)>();
+            if (p.SourceBytes > 0 && p.SourceName.Length > 0 && !LooseFiles.IsLoose(p.SourceName))
+                keys.Add(($"file|{p.SourceName.ToLowerInvariant()}|{p.SourceBytes}", "same file"));
+            if (Norm(p.Name).Length > 0) keys.Add(($"name|{Norm(p.Vendor)}|{Norm(p.Name)}", "same author and name"));
+            foreach (var (key, reason) in keys)
+            {
+                if (!firstWithKey.TryGetValue(key, out var j)) { firstWithKey[key] = i; continue; }
+                int a = Find(i), b = Find(j);
+                if (a != b) parent[Math.Max(a, b)] = Math.Min(a, b);
+                why.TryAdd((Math.Min(i, j), Math.Max(i, j)), reason);
+            }
+        }
+        return packs.Select((p, i) => (p, root: Find(i))).GroupBy(x => x.root).Where(g => g.Count() > 1)
+            .Select(g =>
+            {
+                var members = g.Select(x => x.p).ToList(); // oldest first
+                var reasons = why.Where(kv => Find(kv.Key.Item1) == g.Key).Select(kv => kv.Value).Distinct().ToList();
+                return new DuplicatePackSet(members, string.Join(" / ", reasons.Select(r => char.ToUpper(r[0]) + r[1..])));
+            })
+            .OrderBy(s => s.Packs[0].Vendor, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Packs[0].Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
+    /// Moves the chosen copies to _ToDelete in one batch (one Put back brings them all back). A set always keeps at least
+    /// one pack: if every pack of a set was chosen, that set is left alone and reported.
+    /// </summary>
+    public static (int Packs, int Moved, List<string> Problems, string? Batch) RemoveCopies(
+        IReadOnlyList<DuplicatePackSet> sets, IReadOnlySet<string> chosenIds, Catalogue cat, LibraryPaths paths, DateTime when)
+    {
+        var problems = new List<string>();
+        var plans = new List<DeletePlan>();
+        int packs = 0;
+        foreach (var set in sets)
+        {
+            var go = set.Packs.Where(p => chosenIds.Contains(p.Id)).ToList();
+            if (go.Count == 0) continue;
+            if (go.Count == set.Packs.Count) { problems.Add($"Left \"{set.Packs[0].Name}\" alone: every copy was ticked, and one must stay."); continue; }
+            foreach (var p in go) { plans.Add(PlanReplace(p, cat, paths)); packs++; }
+        }
+        if (plans.Count == 0) return (0, 0, problems, null);
+        var plan = LibraryDelete.Combine(plans, $"Remove {packs} duplicate pack(s)");
+        var (moved, fails, batch) = LibraryDelete.Move(plan, cat, paths, when);
+        problems.AddRange(fails.Select(f => $"Couldn't move {f.From}: {f.Reason}"));
+        return (packs, moved, problems, batch);
     }
 
     /// <summary>One line for the pop-up: what the earlier pack holds.</summary>

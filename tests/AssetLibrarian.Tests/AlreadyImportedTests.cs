@@ -235,4 +235,71 @@ public class AlreadyImportedTests : IDisposable
         Assert.True(File.Exists(_paths.Full("3D/Nobiax/Rocks (2)/Rock.fbx")));
         Assert.Empty(LibraryDelete.Bins(_paths)); // nothing moved
     }
+
+    // ---------- Tools > Duplicate packs (copies already in the library) ----------
+
+    private Catalogue TwoCopies()
+    {
+        var cat = Import(new Catalogue(), RocksZip());
+        return Import(cat, RocksZip()); // the old behaviour: a second copy in "Rocks (2)"
+    }
+
+    [Fact]
+    public void Copies_already_in_the_library_are_found_oldest_first()
+    {
+        var cat = TwoCopies();
+        Assert.True(File.Exists(_paths.Full("3D/Nobiax/Rocks (2)/Rock.fbx")));
+        var set = Assert.Single(AlreadyImported.FindSets(cat, _paths));
+        Assert.Equal(2, set.Packs.Count);
+        Assert.Equal("3D/Nobiax/Rocks", AlreadyImported.FolderOf(set.Packs[0]));
+        Assert.Equal("3D/Nobiax/Rocks (2)", AlreadyImported.FolderOf(set.Packs[1]));
+        Assert.Contains("Same file", set.Reason);
+    }
+
+    [Fact]
+    public void Removing_ticked_copies_moves_them_in_one_batch_and_put_back_restores()
+    {
+        var cat = TwoCopies();
+        var sets = AlreadyImported.FindSets(cat, _paths);
+        var copy = sets[0].Packs[1];
+        var (packs, moved, problems, batch) = AlreadyImported.RemoveCopies(sets, new HashSet<string> { copy.Id }, cat, _paths, new DateTime(2026, 12, 13, 19, 0, 0));
+        Assert.Empty(problems);
+        Assert.Equal(1, packs);
+        Assert.True(moved >= 2);
+        Assert.False(Directory.Exists(_paths.Full("3D/Nobiax/Rocks (2)")));
+        Assert.True(File.Exists(_paths.Full("3D/Nobiax/Rocks/Rock.fbx"))); // the kept one is untouched
+        Assert.True(File.Exists(_paths.Full("_ToDelete/Deleted 2026-12-13 19-00-00/3D/Nobiax/Rocks (2)/Rock.fbx")));
+        Assert.Empty(AlreadyImported.FindSets(cat, _paths));
+        var bin = Assert.Single(LibraryDelete.Bins(_paths));
+        Assert.Equal(batch, bin.Batch);
+
+        Assert.Empty(new FileOps(_paths).Undo(batch!, cat));
+        Assert.True(File.Exists(_paths.Full("3D/Nobiax/Rocks (2)/Rock.fbx")));
+        Assert.Single(AlreadyImported.FindSets(cat, _paths));
+    }
+
+    [Fact]
+    public void A_set_always_keeps_one_pack()
+    {
+        var cat = TwoCopies();
+        var sets = AlreadyImported.FindSets(cat, _paths);
+        var all = sets[0].Packs.Select(p => p.Id).ToHashSet();
+        var (packs, moved, problems, batch) = AlreadyImported.RemoveCopies(sets, all, cat, _paths, DateTime.Now);
+        Assert.Equal(0, packs); Assert.Equal(0, moved); Assert.Null(batch);
+        Assert.Single(problems);
+        Assert.True(File.Exists(_paths.Full("3D/Nobiax/Rocks/Rock.fbx")));
+        Assert.True(File.Exists(_paths.Full("3D/Nobiax/Rocks (2)/Rock.fbx")));
+    }
+
+    [Fact]
+    public void Files_added_to_the_same_pack_later_are_not_a_duplicate()
+    {
+        var cat = Import(new Catalogue(), RocksZip());
+        var earlier = cat.Imported.Single();
+        var r = PackImporter.Analyse(LooseFiles.Create("Rocks", new[] { Path.Combine(_downloads, "Extra.png") }.Select(f => { File.WriteAllText(f, "png"); return f; }).ToList(), Path.Combine(_downloads, "scratch")));
+        Assert.True(LooseFiles.UseExistingPack(r, earlier, _paths));
+        r.Licence = "CC0 (public domain)"; r.LicenceConfirmed = true;
+        PackImporter.Apply(r, cat, _paths, DateTime.Now);
+        Assert.Empty(AlreadyImported.FindSets(cat, _paths));
+    }
 }

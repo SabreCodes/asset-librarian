@@ -761,6 +761,49 @@ if (args[0] == "duplicates")
     return 0;
 }
 
+// "duppacks <outDir> <workDir>": Tools > Duplicate packs with two packs imported twice, all but the oldest ticked.
+if (args[0] == "duppacks")
+{
+    var work = args[2];
+    var root = Path.Combine(work, "Library");
+    var dl = Path.Combine(work, "Downloads");
+    Directory.CreateDirectory(root); Directory.CreateDirectory(dl);
+    var paths = new AssetLibrarian.Core.Model.LibraryPaths(root);
+    var cat = new AssetLibrarian.Core.Model.Catalogue();
+    foreach (var (name, vendor) in new[] { ("POLYGON Farm", "Synty"), ("Nature Kit", "Kenney"), ("Space Kit", "Kenney") })
+    {
+        var zip = Path.Combine(dl, name + ".zip");
+        using (var z = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+            foreach (var f in new[] { "A.obj", "B.obj", "License.txt" }) { using var sw = new StreamWriter(z.CreateEntry($"{name}/{f}").Open()); sw.Write(f.EndsWith(".obj") ? "v 0 0 0\n" : "Licence for " + name); }
+        for (int copy = 0; copy < (name == "Space Kit" ? 1 : name == "Nature Kit" ? 3 : 2); copy++)
+        {
+            var r = AssetLibrarian.Core.Import.PackImporter.Analyse(zip);
+            r.Vendor = vendor; r.Domain = "3D";
+            AssetLibrarian.Core.Import.PackImporter.Apply(r, cat, paths, new DateTime(2026, 12, 1 + copy * 11, 10, 0, 0));
+        }
+    }
+    cat = new AssetLibrarian.Core.Scanning.Scanner(root).Scan(cat);
+    AssetLibrarian.Core.Model.CatalogueStore.Save(paths, cat);
+    var pvm = new MainViewModel();
+    var pw = new MainWindow { DataContext = pvm, Width = 1500, Height = 950 };
+    pw.Show();
+    pvm.OpenLibrary(root);
+    Pump(1500);
+    pw.Navigate("tools");
+    pvm.CheckDuplicatePacksCommand.Execute(null);
+    Pump(2000);
+    pvm.TickNewerDuplicatePacksCommand.Execute(null);
+    Pump(500);
+    var card = pw.GetVisualDescendants().OfType<Avalonia.Controls.TextBlock>().First(t => t.Text == "📦 Duplicate packs");
+    var scroller = card.GetVisualAncestors().OfType<Avalonia.Controls.ScrollViewer>().First();
+    var at = card.TranslatePoint(new Point(0, 0), (Avalonia.Visual)scroller.Content!) ?? new Point();
+    scroller.Offset = new Vector(0, Math.Max(0, at.Y - 20));
+    Pump(800);
+    Console.WriteLine(pvm.DuplicatePacksText + " | " + pvm.RemoveDuplicatePacksText);
+    Save(pw, Path.Combine(args[1], "5-tools-duplicate-packs.png"));
+    return 0;
+}
+
 if (args[0] == "setup")
 {
     var uvm = new MainViewModel();
