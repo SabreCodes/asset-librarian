@@ -355,7 +355,7 @@ public static partial class PackImporter
         var replaceNotes = new List<string>(); int replaced = 0;
         if (r.ReplacePackId != null && cat.Imported.FirstOrDefault(p => p.Id == r.ReplacePackId) is { } earlier)
         {
-            var plan = AlreadyImported.PlanReplace(earlier, cat, paths);
+            var plan = AlreadyImported.PlanReplace(earlier, cat, paths, r.SourcePath, r.OriginalPath);
             if (plan.Files.Count > 0)
             {
                 var (moved, fails, _) = LibraryDelete.Move(plan, cat, paths, now);
