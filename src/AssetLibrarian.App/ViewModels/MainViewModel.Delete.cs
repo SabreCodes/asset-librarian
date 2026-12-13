@@ -39,6 +39,17 @@ public partial class MainViewModel
         AskDelete(new() { (card.View, LibraryDelete.PlanPack(card.Info, card.View.Catalogue)) }, $"the pack \"{card.Info.Name}\"");
     }
 
+    /// <summary>Packs page: delete several picked packs. One confirm lists them all; one Undo (Put back) per library brings them all back.</summary>
+    internal void AskDeletePacks(IReadOnlyList<PackCard> cards)
+    {
+        var picked = cards.Where(c => c.View.Catalogue != null).ToList();
+        if (picked.Count == 0) return;
+        if (picked.Count == 1) { AskDeletePack(picked[0]); return; }
+        var plans = picked.GroupBy(c => c.View).Select(g => (g.Key, LibraryDelete.Combine(g.Select(c => LibraryDelete.PlanPack(c.Info, g.Key.Catalogue!)), $"Delete {g.Count()} packs"))).ToList();
+        var names = picked.Select(c => $"\"{c.Info.Name}\"").ToList();
+        AskDelete(plans, $"{picked.Count} packs ({string.Join(", ", names)})");
+    }
+
     private void AskDelete(List<(LibraryView View, DeletePlan Plan)> plans, string what)
     {
         int files = plans.Sum(p => p.Plan.Files.Count);

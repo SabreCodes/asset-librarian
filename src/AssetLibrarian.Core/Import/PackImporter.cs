@@ -120,6 +120,13 @@ public sealed class PackReview
     public bool IsLoose => LooseFiles.IsLoose(SourcePath);
     /// <summary>Set when the files are added to a pack imported before: they go in its folder and its record.</summary>
     public string? ExistingPackId { get; set; }
+    /// <summary>
+    /// "Overwrite" on the already-imported pop-up: the earlier import whose files move to _ToDelete (undoable) just
+    /// before this pack is imported. Nothing is ever overwritten.
+    /// </summary>
+    public string? ReplacePackId { get; set; }
+    /// <summary>Why this pack looks like one imported before (shown on the review), or null.</summary>
+    public string? DuplicateNote { get; set; }
     /// <summary>The existing pack's folder (library path), when adding to it.</summary>
     public string? ExistingFolder { get; set; }
 
@@ -133,6 +140,8 @@ public sealed class ImportResult
     public int Written { get; init; }
     public string? ArchiveMovedTo { get; init; }
     public List<string> Problems { get; } = new();
+    /// <summary>Files of the earlier pack moved to _ToDelete by "Overwrite" (0 when nothing was replaced).</summary>
+    public int Replaced { get; set; }
 }
 
 /// <summary>
@@ -342,6 +351,18 @@ public static partial class PackImporter
     public static ImportResult Apply(PackReview r, Catalogue cat, LibraryPaths paths, DateTime now, IProgress<string>? progress = null, CancellationToken ct = default)
     {
         if (r.Blocker is { } why) throw new InvalidOperationException(why);
+        // "Overwrite": the earlier import moves to _ToDelete first (its own undoable batch), so the new one takes its place.
+        var replaceNotes = new List<string>(); int replaced = 0;
+        if (r.ReplacePackId != null && cat.Imported.FirstOrDefault(p => p.Id == r.ReplacePackId) is { } earlier)
+        {
+            var plan = AlreadyImported.PlanReplace(earlier, cat, paths);
+            if (plan.Files.Count > 0)
+            {
+                var (moved, fails, _) = LibraryDelete.Move(plan, cat, paths, now);
+                replaced = moved;
+                foreach (var f in fails) replaceNotes.Add($"Couldn't move the old {f.From} to _ToDelete: {f.Reason}");
+            }
+        }
         var dest = PackFolder(r, paths);
         var targets = Targets(r, paths, dest);
         var ops = new FileOps(paths);
@@ -525,7 +546,8 @@ public static partial class PackImporter
             g.PackId ??= record.Id;
         }
         LicenceStore.Link(cat, licenceFile, record.Licence, r.Vendor == "Unknown" ? null : r.Vendor, written);
-        var done = new ImportResult { Record = record, Written = written.Count, ArchiveMovedTo = movedTo };
+        var done = new ImportResult { Record = record, Written = written.Count, ArchiveMovedTo = movedTo, Replaced = replaced };
+        done.Problems.AddRange(replaceNotes);
         done.Problems.AddRange(result.Problems);
         return done;
     }

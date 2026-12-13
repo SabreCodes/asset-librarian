@@ -217,6 +217,15 @@ public partial class MainWindow : AppWindow, IUiHost
         return done.Task;
     }
 
+    public Task ShowAlreadyImported(AlreadyImportedViewModel vm)
+    {
+        var done = new TaskCompletionSource();
+        vm.CloseRequested += () => { SetupHost.Child = null; SetupHost.IsVisible = false; done.TrySetResult(); };
+        SetupHost.Child = new AlreadyImportedView { DataContext = vm };
+        SetupHost.IsVisible = true;
+        return done.Task;
+    }
+
     public Task ShowLinkVariants(LinkVariantsViewModel vm)
     {
         var done = new TaskCompletionSource();

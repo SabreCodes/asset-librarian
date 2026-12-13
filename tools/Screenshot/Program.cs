@@ -688,6 +688,79 @@ if (args[0] == "multipacks")
     return 0;
 }
 
+// "duplicates <outDir> <workDir>": packs imported before. The pop-up, choices set, the review of an Overwrite pack,
+// then several picked packs on the Packs page with Delete asked.
+if (args[0] == "duplicates")
+{
+    var work = args[2];
+    var root = Path.Combine(work, "Library");
+    var dl = Path.Combine(work, "Downloads");
+    Directory.CreateDirectory(root); Directory.CreateDirectory(dl);
+    string MakeZip(string name, string folder, params string[] files)
+    {
+        var full = Path.Combine(dl, name);
+        using var z = System.IO.Compression.ZipFile.Open(full, System.IO.Compression.ZipArchiveMode.Create);
+        foreach (var f in files) { using var w = new StreamWriter(z.CreateEntry($"{folder}/{f}").Open()); w.Write(f.EndsWith(".obj") ? "v 0 0 0\n" : "Licence text for " + folder); }
+        return full;
+    }
+    var zips = new[]
+    {
+        MakeZip("POLYGON Farm.zip", "POLYGON Farm", "Barn.obj", "Cow.obj", "License.txt"),
+        MakeZip("Nature Kit.zip", "Nature Kit", "Tree.obj", "Rock.obj", "License.txt"),
+        MakeZip("Space Kit.zip", "Space Kit", "Rocket.obj", "License.txt"),
+    };
+    var dpaths = new AssetLibrarian.Core.Model.LibraryPaths(root);
+    var dcat = new AssetLibrarian.Core.Model.Catalogue();
+    foreach (var (z, vendor) in new[] { (zips[0], "Synty"), (zips[1], "Kenney") })
+    {
+        var r = AssetLibrarian.Core.Import.PackImporter.Analyse(z);
+        r.Vendor = vendor; r.Domain = "3D";
+        AssetLibrarian.Core.Import.PackImporter.Apply(r, dcat, dpaths, new DateTime(2026, 12, 1, 10, 0, 0));
+    }
+    dcat = new AssetLibrarian.Core.Scanning.Scanner(root).Scan(dcat);
+    AssetLibrarian.Core.Model.CatalogueStore.Save(dpaths, dcat);
+    var dvm = new MainViewModel();
+    var dw = new MainWindow { DataContext = dvm, Width = 1500, Height = 900 };
+    dw.Show();
+    dvm.OpenLibrary(root);
+    Pump(1500);
+    var queue = zips.Select(z => (Path.GetFileName(z), (Func<AssetLibrarian.Core.Import.PackReview>)(() => AssetLibrarian.Core.Import.PackImporter.Analyse(z)))).ToList();
+    var done = new List<string>();
+    var check = (Task<List<(string, Func<AssetLibrarian.Core.Import.PackReview>)>>)typeof(MainViewModel)
+        .GetMethod("CheckAlreadyImported", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+        .Invoke(dvm, new object[] { queue, done })!;
+    Pump(2500);
+    Save(dw, Path.Combine(args[1], "1-already-imported.png"));
+    var ask = dw.GetVisualDescendants().OfType<AssetLibrarian.App.Views.Pages.AlreadyImportedView>().First().DataContext as AlreadyImportedViewModel;
+    ask!.SetAll = "Overwrite";
+    ask.Rows[1].Choice = "Make a copy";
+    Pump(800);
+    Save(dw, Path.Combine(args[1], "2-choices.png"));
+    ask.ContinueCommand.Execute(null);
+    for (int n = 0; n < 50 && !check.IsCompleted; n++) Pump(100);
+    var next = check.Result;
+    Console.WriteLine($"Going on to the review: {string.Join(", ", next.Select(q => q.Item1))}");
+    var review = new ImportReviewViewModel(dvm, next);
+    _ = dw.ShowImportReview(review);
+    Pump(2000);
+    Console.WriteLine($"Review: {review.Header} | {review.DuplicateNote} | blocker: {review.Review?.Blocker}");
+    Save(dw, Path.Combine(args[1], "3-review-overwrite.png"));
+    review.StopCommand.Execute(null);
+    Pump(1500);
+    dw.Navigate("packs");
+    Pump(1500);
+    foreach (var c in dvm.PackCards.Take(2).ToList()) dvm.TogglePick(c);
+    Pump(500);
+    var page = dw.GetVisualDescendants().OfType<AssetLibrarian.App.Views.Pages.PacksPage>().First();
+    var items = page.MenuFor(dvm.PickedPackCards[0]);
+    Console.WriteLine("Menu: " + string.Join(" | ", items.Select(i => i?.Header ?? "---")));
+    dvm.DeletePickedPacksCommand.Execute(null);
+    Pump(1000);
+    Console.WriteLine("Delete text: " + dvm.DeleteText);
+    Save(dw, Path.Combine(args[1], "4-delete-several.png"));
+    return 0;
+}
+
 if (args[0] == "setup")
 {
     var uvm = new MainViewModel();

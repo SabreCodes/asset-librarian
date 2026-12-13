@@ -39,6 +39,7 @@
           <TextBlock Text="📤 Send to" />
           <DropDownButton.Flyout><MenuFlyout /></DropDownButton.Flyout>
         </DropDownButton>
+        <Button Command="{Binding DeletePickedPacksCommand}" ToolTip.Tip="Move all these packs to _ToDelete (asks first; Put back brings them back)"><TextBlock Text="🗑 Delete" /></Button>
         <Button Command="{Binding ClearPackPicksCommand}" ToolTip.Tip="Unpick them all (Esc does the same)"><TextBlock Text="✕ Clear" /></Button>
         <TextBlock Text="Ctrl+click adds or removes a pack, Shift+click picks a run of packs." Classes="dim" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0" />
       </StackPanel>

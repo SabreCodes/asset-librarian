@@ -1617,6 +1617,7 @@ public partial class MainViewModel : ObservableObject
                 if (blender == null) done.Add($"⚠ {blends.Count} .blend file(s) need Blender (free, blender.org). Install it, or set its path in ⚙ Settings.");
                 else queue.AddRange(await PrepareBlendFiles(blender, blends, scratch, done));
             }
+            if (queue.Count > 0) queue = await CheckAlreadyImported(queue, done);
             if (queue.Count > 0)
             {
                 var vm = new ImportReviewViewModel(this, queue);
@@ -1632,6 +1633,81 @@ public partial class MainViewModel : ObservableObject
                 try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception) { } // only the app's own scratch copies
         }
         AfterImportReview(done);
+    }
+
+    /// <summary>
+    /// Reads every pack (once) and looks for packs imported before. When there are any, one pop-up lists them all with
+    /// Skip / Overwrite / Make a copy (Skip to start with). Returns the packs that go on to the review, already read.
+    /// </summary>
+    private async Task<List<(string, Func<AssetLibrarian.Core.Import.PackReview>)>> CheckAlreadyImported(
+        List<(string Label, Func<AssetLibrarian.Core.Import.PackReview> Load)> queue, List<string> done)
+    {
+        var cat = Catalogue!; var paths = Paths!;
+        var read = new (AssetLibrarian.Core.Import.PackReview? Review, AssetLibrarian.Core.Import.DuplicateMatch? Match)[queue.Count];
+        bool ran = false, finished = false;
+        var token = CancellationToken.None;
+        await RunBusy("Checking for packs already in your library", async ct =>
+        {
+            ran = true; token = ct;
+            await Task.Run(() =>
+            {
+                for (int i = 0; i < queue.Count; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var n = i + 1;
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!finished) Status = $"Checking for packs already in your library: {n} of {queue.Count}, {queue[n - 1].Label}..."; });
+                    try
+                    {
+                        var r = queue[i].Load();
+                        r.SuggestedTags ??= r.Tags.ToList();
+                        read[i] = (r, AssetLibrarian.Core.Import.AlreadyImported.Find(r, cat, paths));
+                    }
+                    catch (Exception e) when (e is not OperationCanceledException) { read[i] = (null, null); } // the review reports it
+                }
+            }, ct);
+        });
+        finished = true;
+        if (token.IsCancellationRequested) { done.Add("⏭ Import cancelled: nothing changed"); return new(); }
+        if (!ran) return queue.Select(q => (q.Label, q.Load)).ToList(); // busy with something else: no check
+
+        var rows = new List<AlreadyImportedRow>();
+        for (int i = 0; i < queue.Count; i++)
+            if (read[i] is { Review: { } r, Match: { } m }) rows.Add(new AlreadyImportedRow(queue[i].Label, r, m));
+        if (ran) Status = rows.Count == 0 ? "None of these packs was imported before." : $"{rows.Count} of {queue.Count} pack(s) were imported before.";
+        var skip = new HashSet<AssetLibrarian.Core.Import.PackReview>();
+        if (rows.Count > 0)
+        {
+            var ask = new AlreadyImportedViewModel(rows, queue.Count);
+            await Ui!.ShowAlreadyImported(ask);
+            if (!ask.Confirmed) { done.Add("⏭ Import cancelled: nothing changed"); return new(); }
+            foreach (var row in rows)
+            {
+                var r = row.Review; var earlier = row.Match.Earlier;
+                switch (row.Picked)
+                {
+                    case AssetLibrarian.Core.Import.DuplicateChoice.Skip:
+                        skip.Add(r);
+                        done.Add($"⏭ {row.Label}: already in your library as \"{earlier.Name}\", skipped");
+                        break;
+                    case AssetLibrarian.Core.Import.DuplicateChoice.Overwrite:
+                        AssetLibrarian.Core.Import.AlreadyImported.Prefill(r, earlier, paths);
+                        r.ReplacePackId = earlier.Id;
+                        r.DuplicateNote = $"⚠ Overwrite: the pack \"{earlier.Name}\" you imported before moves to _ToDelete when you import this one (nothing is deleted for good).";
+                        break;
+                    default:
+                        AssetLibrarian.Core.Import.AlreadyImported.Prefill(r, earlier, paths);
+                        r.DuplicateNote = $"Make a copy: \"{earlier.Name}\" stays as it is; this one goes in a new folder next to it.";
+                        break;
+                }
+            }
+        }
+        var next = new List<(string, Func<AssetLibrarian.Core.Import.PackReview>)>();
+        for (int i = 0; i < queue.Count; i++)
+        {
+            if (read[i].Review is { } r) { if (!skip.Contains(r)) next.Add((queue[i].Label, () => r)); }
+            else next.Add((queue[i].Label, queue[i].Load)); // couldn't be read: the review says why
+        }
+        return next;
     }
 
     /// <summary>Single files: one new pack, one per file, or added to an existing pack. Returns the packs for the review.</summary>
@@ -1672,7 +1748,7 @@ public partial class MainViewModel : ObservableObject
                                                && AssetLibrarian.Core.Import.PackImporter.CanImport(a.Path))
             .OrderBy(a => a.Path).Select(a => Paths!.Full(a.Path)).ToList();
         if (list.Count == 0) { Status = "No zip, rar or 7z files waiting in the library (scan first if you just added some)."; return; }
-        await Ui.ShowImportReview(new ImportReviewViewModel(this, list));
+        await ReviewImports(list, new(), new(), null);
     }
 
     [RelayCommand]

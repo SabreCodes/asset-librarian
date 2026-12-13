@@ -92,6 +92,38 @@ public class LibraryDeleteTests : IDisposable
     }
 
     [Fact]
+    public void Deleting_several_packs_moves_them_in_one_batch_and_one_put_back_restores_all()
+    {
+        var (paths, _, _) = Setup();
+        var other = Path.Combine(_lib, "3D", "Kenney", "Trees");
+        Directory.CreateDirectory(other);
+        File.WriteAllText(Path.Combine(other, "Oak.obj"), "v 0 0 0\n");
+        var keep = Path.Combine(_lib, "Audio", "Someone", "Bells");
+        Directory.CreateDirectory(keep);
+        File.WriteAllText(Path.Combine(keep, "Bell.wav"), "x");
+        var cat = new Scanner(_lib).Scan(null);
+        var picked = cat.Packs.Where(p => p.Name.Contains("Cars") || p.Name.Contains("Trees")).ToList();
+        Assert.Equal(2, picked.Count);
+
+        var plan = LibraryDelete.Combine(picked.Select(p => LibraryDelete.PlanPack(p, cat)), "Delete 2 packs");
+        Assert.Equal(7, plan.Files.Count);
+        var (moved, fails, batch) = LibraryDelete.Move(plan, cat, paths, new DateTime(2026, 12, 13, 9, 0, 0));
+        Assert.Empty(fails);
+        Assert.Equal(7, moved);
+        Assert.False(Directory.Exists(paths.Full("3D/Kenney/Cars")));
+        Assert.False(Directory.Exists(paths.Full("3D/Kenney/Trees")));
+        Assert.True(File.Exists(paths.Full("Audio/Someone/Bells/Bell.wav"))); // not picked: untouched
+        Assert.True(File.Exists(paths.Full("_ToDelete/Deleted 2026-12-13 09-00-00/3D/Kenney/Trees/Oak.obj")));
+        var bin = Assert.Single(LibraryDelete.Bins(paths)); // one entry on the Delete list page
+        Assert.Equal("Delete 2 packs", bin.Label);
+
+        Assert.Empty(new FileOps(paths).Undo(batch, cat));
+        Assert.True(File.Exists(paths.Full("3D/Kenney/Cars/Models/Car.obj")));
+        Assert.True(File.Exists(paths.Full("3D/Kenney/Trees/Oak.obj")));
+        Assert.Empty(LibraryDelete.Bins(paths));
+    }
+
+    [Fact]
     public void Purge_only_touches_ToDelete()
     {
         var (paths, _, _) = Setup();

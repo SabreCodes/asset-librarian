@@ -181,6 +181,7 @@ public partial class MainViewModel
     }
 
     [RelayCommand] private void OpenPickedPacks() => OpenPacks(PickedPackCards);
+    [RelayCommand] private void DeletePickedPacks() => AskDeletePacks(PickedPackCards);
 
     // ---------- Several packs open in Library ----------
 
