@@ -206,6 +206,24 @@ public class AlreadyImportedTests : IDisposable
     }
 
     [Fact]
+    public void Overwrite_with_single_files_picked_from_the_old_pack_still_imports()
+    {
+        var cat = Import(new Catalogue(), RocksZip());
+        var earlier = cat.Imported.Single();
+        var picked = _paths.Full("3D/Nobiax/Rocks/Rock.fbx");
+        var r = PackImporter.Analyse(LooseFiles.Create("Rocks", new[] { picked }, Path.Combine(_downloads, "scratch")));
+        r.Name = "Rocks"; r.Vendor = "Nobiax";
+        Assert.NotNull(AlreadyImported.Find(r, cat, _paths));
+        r.Licence = "CC0 (public domain)"; r.LicenceConfirmed = true;
+        r.ReplacePackId = earlier.Id;
+        var res = PackImporter.Apply(r, cat, _paths, new DateTime(2026, 12, 13, 18, 0, 0));
+        Assert.Equal(1, res.Written); // the picked file was still there to copy
+        var copy = res.Record.Files.Single(f => f.EndsWith("Rock.fbx"));
+        Assert.Equal("fbx v1", File.ReadAllText(_paths.Full(copy)));
+        Assert.True(File.Exists(_paths.Full("_ToDelete/Deleted 2026-12-13 18-00-00/3D/Nobiax/Rocks/Moss.png"))); // the rest of the old pack
+    }
+
+    [Fact]
     public void Make_a_copy_keeps_the_old_pack_and_imports_into_a_numbered_folder()
     {
         var cat = Import(new Catalogue(), RocksZip());
