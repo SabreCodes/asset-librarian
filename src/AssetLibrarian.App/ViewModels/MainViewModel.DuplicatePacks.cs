@@ -117,12 +117,19 @@ public partial class MainViewModel
         if (Ui != null && !await Ui.Ask("Remove duplicate packs",
                 $"Move {ids.Count} pack cop{(ids.Count == 1 ? "y" : "ies")} to _ToDelete? Nothing is deleted for good: Put back on the Delete list page (or Undo) brings them all back.",
                 "Move to _ToDelete", "Cancel")) return;
-        (int Packs, int Moved, List<string> Problems, string? Batch) r = default;
+        (int Packs, int Moved, List<string> Problems, string? Batch)? result = null;
         await RunBusy("Moving duplicate packs to _ToDelete", async ct =>
         {
-            r = await Task.Run(() => AlreadyImported.RemoveCopies(sets, ids, cat, paths, DateTime.Now), ct);
+            result = await Task.Run(() => AlreadyImported.RemoveCopies(sets, ids, cat, paths, DateTime.Now), ct);
             await Task.Run(() => CatalogueStore.Save(paths, cat), ct);
         });
+        if (result is not { } r)
+        {
+            // Didn't run (the app was busy with something else) or failed: the status bar says which. Nothing moved.
+            if (!IsBusy) DuplicatePacksText = Status;
+            else DuplicatePacksText = "The app is busy with something else. Wait for it to finish, then try again. Nothing has moved.";
+            return;
+        }
         AfterCatalogueChanged();
         RefreshBins();
         RefreshPacks(filter: false); RefreshPackCards();
