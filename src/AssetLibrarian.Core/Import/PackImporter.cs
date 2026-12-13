@@ -355,7 +355,10 @@ public static partial class PackImporter
         var replaceNotes = new List<string>(); int replaced = 0;
         if (r.ReplacePackId != null && cat.Imported.FirstOrDefault(p => p.Id == r.ReplacePackId) is { } earlier)
         {
-            var plan = AlreadyImported.PlanReplace(earlier, cat, paths);
+            // The files being imported stay put until they've been read: an archive, a .blend, or picked single files.
+            var inputs = new List<string?> { r.SourcePath, r.OriginalPath };
+            if (r.IsLoose) inputs.AddRange(LooseFiles.Map(r.SourcePath).Values);
+            var plan = AlreadyImported.PlanReplace(earlier, cat, paths, inputs.ToArray());
             if (plan.Files.Count > 0)
             {
                 var (moved, fails, _) = LibraryDelete.Move(plan, cat, paths, now);

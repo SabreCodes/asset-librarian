@@ -91,9 +91,13 @@ public static class AlreadyImported
     /// <summary>
     /// What "Overwrite" moves to _ToDelete: the earlier pack's folder (as the Packs page's Delete would), plus any other
     /// file the import recorded (e.g. its Unity package or kept archive). Nothing is touched here.
+    /// <paramref name="keep"/>: files being imported now (full paths). One of them may be the old pack's kept archive:
+    /// it stays put so it can still be read, and the import itself moves it as usual.
     /// </summary>
-    public static DeletePlan PlanReplace(ImportedPack earlier, Catalogue cat, LibraryPaths paths)
+    public static DeletePlan PlanReplace(ImportedPack earlier, Catalogue cat, LibraryPaths paths, params string?[] keep)
     {
+        var kept = keep.OfType<string>().Where(k => PathSafety.IsInside(k, paths.Root)).Select(paths.Rel)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var plan = new DeletePlan { Label = $"Replaced by a new import of {earlier.Name}" };
         var live = earlier.Files.Append(earlier.KeptArchive).OfType<string>().Where(f => !PackDetector.InQuarantine(f)).ToList();
         // The pack's own folder (Domain/Vendor/Pack): everything the Packs page shows for it.
@@ -111,7 +115,7 @@ public static class AlreadyImported
 
         void Add(string f)
         {
-            if (PackDetector.InQuarantine(f) || plan.Files.Contains(f, StringComparer.OrdinalIgnoreCase)) return;
+            if (PackDetector.InQuarantine(f) || kept.Contains(f) || plan.Files.Contains(f, StringComparer.OrdinalIgnoreCase)) return;
             var fi = new FileInfo(paths.Full(f));
             if (!fi.Exists) return;
             plan.Files.Add(f);
