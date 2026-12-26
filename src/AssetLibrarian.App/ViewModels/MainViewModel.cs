@@ -1162,8 +1162,9 @@ public partial class MainViewModel : ObservableObject
         {
             item.Thumbnail = await Task.Run(() =>
             {
+                // "|2": model pictures made before their colours were fixed are drawn again. Raise it when model drawing changes.
                 var cacheFile = Path.Combine(paths.ThumbsDir, Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(
-                    System.Text.Encoding.UTF8.GetBytes($"{a.Id}|{a.Size}|{a.Modified.Ticks}")))[..20] + ".png");
+                    System.Text.Encoding.UTF8.GetBytes($"{a.Id}|{a.Size}|{a.Modified.Ticks}{(model ? "|2" : "")}")))[..20] + ".png");
                 if (File.Exists(cacheFile)) return BitmapHelper.Load(cacheFile);
                 Bitmap? bmp;
                 if (image) bmp = BitmapHelper.Load(paths.Full(a.Path), 128);
