@@ -89,6 +89,53 @@ public static class PackageTree
     }
 }
 
+/// <summary>A pack in the Library or Source list: a heading that opens and closes over the pack's rows.</summary>
+/// <param name="Files">The pack's top-level rows (loose files and packages), sorted.</param>
+/// <param name="HeldBack">True if it starts closed only because the list was already long enough.</param>
+public sealed record PackGroup(string Key, IReadOnlyList<PackageRow> Files, bool Open, bool HeldBack);
+
+/// <summary>Puts the rows of a list under their packs. Every pack gets a heading, however long the list is.</summary>
+public static class PackGroups
+{
+    /// <param name="rows">The sorted rows; files inside packages (Depth above 0) are left to their package.</param>
+    /// <param name="keyOf">Which pack a file belongs to (include the library when several are listed together).</param>
+    /// <param name="packName">The name a pack is sorted by.</param>
+    /// <param name="choice">True if the user opened this pack, false if they collapsed it, null if neither (it starts open).</param>
+    /// <param name="cap">How many rows may start open. Packs past that start closed unless the user opened them.</param>
+    public static List<PackGroup> Build(IEnumerable<PackageRow> rows, FileSort sort, Func<AssetRecord, string> keyOf,
+        Func<AssetRecord, string> packName, Func<string, bool?> choice, int cap)
+    {
+        var groups = new List<(string Key, string Name, List<PackageRow> Files)>();
+        var at = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in rows)
+        {
+            if (r.Depth > 0) continue;
+            var key = keyOf(r.Record);
+            if (!at.TryGetValue(key, out var i)) { at[key] = i = groups.Count; groups.Add((key, packName(r.Record), new())); }
+            groups[i].Files.Add(r);
+        }
+        // Size and date keep the order the packs turned up in: the pack with the largest (or newest) file comes first.
+        var ordered = sort switch
+        {
+            FileSort.Largest or FileSort.Newest => groups,
+            FileSort.NameZToA => groups.OrderByDescending(g => g.Name, NaturalOrder.Instance).ToList(),
+            _ => groups.OrderBy(g => g.Name, NaturalOrder.Instance).ToList(),
+        };
+        static int Size(List<PackageRow> files) => files.Sum(r => 1 + (r.Open ? r.Inside : 0));
+        var used = ordered.Where(g => choice(g.Key) == true).Sum(g => (long)Size(g.Files));
+        var result = new List<PackGroup>(ordered.Count);
+        foreach (var g in ordered)
+        {
+            if (choice(g.Key) is { } picked) { result.Add(new PackGroup(g.Key, g.Files, picked, false)); continue; }
+            var size = Size(g.Files);
+            var open = ordered.Count == 1 || used + size <= cap;
+            if (open) used += size;
+            result.Add(new PackGroup(g.Key, g.Files, open, !open));
+        }
+        return result;
+    }
+}
+
 /// <summary>A list that sorts itself the first time its items are read (its count is known straight away).</summary>
 public sealed class SortedOnDemand : IReadOnlyList<AssetRecord>
 {

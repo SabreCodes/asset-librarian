@@ -387,6 +387,50 @@ if (args[0] == "nesting")
     return 0;
 }
 
+// "packrows <library> <outDir>": files under pack headings, one pack collapsed, all collapsed, a search and a rebuild.
+if (args[0] == "packrows")
+{
+    var nvm = new MainViewModel();
+    var nw = new MainWindow { DataContext = nvm, Width = 1500, Height = 900 };
+    nw.Show();
+    nvm.OpenLibrary(args[1]);
+    nvm.ExpandAllPacks();
+    Pump(600);
+    void Dump(string label) => Console.WriteLine(label + ":\n  " + string.Join("\n  ", nvm.Rows.Select(r => r is PackRow p ? $"{p.Chevron} [{p.Name}] {p.CountText}"
+        : "    " + new string(' ', ((AssetItem)r).Depth * 2) + ((AssetItem)r).Name)) + $"\n  [{nvm.ResultCount}] files={nvm.Assets.Count} in step={nvm.Assets.SequenceEqual(nvm.Rows.OfType<AssetItem>())}");
+    PackRow Pack(int i) => nvm.Rows.OfType<PackRow>().ElementAt(i);
+    Dump("all open");
+    Save(nw, Path.Combine(args[2], "1-packs-open.png"));
+    // A real click on the heading, not just the command.
+    var heading = nw.GetVisualDescendants().OfType<Avalonia.Controls.Button>().First(b => b.DataContext == Pack(0) && b.Classes.Contains("packrow"));
+    var spot = heading.TranslatePoint(new Point(heading.Bounds.Width / 2, heading.Bounds.Height / 2), nw)!.Value;
+    nw.MouseDown(spot, Avalonia.Input.MouseButton.Left);
+    nw.MouseUp(spot, Avalonia.Input.MouseButton.Left);
+    Pump(400);
+    Dump("first pack clicked");
+    Save(nw, Path.Combine(args[2], "2-one-collapsed.png"));
+    if (nvm.Rows.OfType<AssetItem>().FirstOrDefault(a => a.IsPackage && a.CanOpen) is { } inner) { nvm.ToggleOpen(inner); Dump("a package in a pack toggled"); }
+    nvm.CollapseAllPacks();
+    Pump(400);
+    Dump("all collapsed");
+    Save(nw, Path.Combine(args[2], "3-all-collapsed.png"));
+    Console.WriteLine("remembered: " + AssetLibrarian.Core.Model.AppSettings.Load().CollapsedPacks.Count);
+    var file = Pack(0).Group.Files[0].Record;
+    nvm.SearchText = Path.GetFileNameWithoutExtension(file.Name);
+    Pump(1000);
+    Dump("search " + nvm.SearchText);
+    nvm.SearchText = "";
+    Dump("search cleared (all collapsed again)");
+    nw.SelectAssets(new HashSet<string> { file.Id }, false);
+    Pump(400);
+    Dump("a file in a collapsed pack selected: " + nvm.Current?.Name);
+    nvm.ShowOnlyPack(Pack(0));
+    Dump("only this pack");
+    nvm.SelectedPack = nvm.Packs[0];
+    nvm.ExpandAllPacks();
+    return 0;
+}
+
 // "nesting2 <library> <outDir>": every package opens (sounds and images too), models open to their
 // textures (also inside a package), one package sorted its own way from the right-click menu.
 if (args[0] == "nesting2")

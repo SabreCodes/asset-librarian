@@ -208,6 +208,11 @@ static class Bench
             Console.WriteLine("   " + vm.ResultCount);
             Report($"Clear the search ({label})", Measure(w, vm, () => vm.SearchText = ""));
         }
+        Report("Collapse all packs", Measure(w, vm, () => vm.CollapseAllPacks()));
+        Report("Open one pack", Measure(w, vm, () => vm.TogglePack(vm.Rows.OfType<PackRow>().First())));
+        Report("Expand all packs", Measure(w, vm, () => vm.ExpandAllPacks()));
+        Report("Collapse one pack", Measure(w, vm, () => vm.TogglePack(vm.Rows.OfType<PackRow>().First(p => p.IsOpen))));
+        vm.ExpandAllPacks(); Settle(w, vm);
         Report("Show tiles", Measure(w, vm, () => vm.ShowTiles = true));
         Report("Back to list", Measure(w, vm, () => vm.ShowTiles = false));
         Report("Type 'crate' after tiles were shown once", Measure(w, vm, () => { foreach (var p in Prefixes("crate")) { Key(w, () => vm.SearchText = p); Pump(w, 120); } }));

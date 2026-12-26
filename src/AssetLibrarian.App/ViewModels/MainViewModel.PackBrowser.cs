@@ -229,7 +229,7 @@ public partial class MainViewModel
         _pickedPacks.Clear(); _pickAnchor = null;
     }
 
-    private void OnOpenPacksChanged() { OnPropertyChanged(nameof(HasOpenPacks)); OnPropertyChanged(nameof(PackButtonLabel)); }
+    private void OnOpenPacksChanged() { _temporaryPackChoice.Clear(); OnPropertyChanged(nameof(HasOpenPacks)); OnPropertyChanged(nameof(PackButtonLabel)); }
 
     /// <summary>
     /// Opens a pack: Library shows just its assets, or the Source page when all it has is source files (a .blend, a
