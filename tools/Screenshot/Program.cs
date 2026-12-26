@@ -356,7 +356,6 @@ if (args[0] == "nesting")
     var nw = new MainWindow { DataContext = nvm, Width = 1500, Height = 900 };
     nw.Show();
     nvm.OpenLibrary(args[1]);
-    nvm.BaseAssetsOnly = false;
     Pump(600);
     void Dump(string label) => Console.WriteLine(label + ": " + string.Join(" | ", nvm.Assets.Select(a => new string(' ', a.Depth * 2) + (a.CanOpen ? a.Chevron + " " : "") + a.Name)) + "   [" + nvm.ResultCount + "]");
     Dump("closed");
@@ -388,7 +387,7 @@ if (args[0] == "nesting")
     return 0;
 }
 
-// "nesting2 <library> <outDir>": Models only on: every package opens (sounds and images too), models open to their
+// "nesting2 <library> <outDir>": every package opens (sounds and images too), models open to their
 // textures (also inside a package), one package sorted its own way from the right-click menu.
 if (args[0] == "nesting2")
 {
@@ -396,7 +395,6 @@ if (args[0] == "nesting2")
     var nw = new MainWindow { DataContext = nvm, Width = 1500, Height = 900 };
     nw.Show();
     nvm.OpenLibrary(args[1]);
-    nvm.BaseAssetsOnly = true;
     Pump(600);
     void Dump(string label) => Console.WriteLine(label + ":\n  " + string.Join("\n  ", nvm.Assets.Select(a => new string(' ', a.Depth * 2) + (a.CanOpen ? a.Chevron + " " : "  ") + a.Name + (a.InsideText.Length > 0 ? "  (" + a.InsideText + ")" : ""))) + "\n  [" + nvm.ResultCount + "]");
     Dump("closed");
