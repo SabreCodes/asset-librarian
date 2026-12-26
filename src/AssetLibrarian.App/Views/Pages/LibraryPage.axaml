@@ -87,11 +87,8 @@
         <Button Command="{Binding CloseOpenPacksCommand}" IsVisible="{Binding HasOpenPacks}" ToolTip.Tip="{Binding OpenPacksText}">
           <TextBlock Text="✕ Back to all packs" />
         </Button>
-        <ComboBox ItemsSource="{Binding KindFilters}" SelectedItem="{Binding SelectedKind}" Width="160" ToolTip.Tip="Kind of file" />
+        <ComboBox ItemsSource="{Binding KindFilters}" SelectedItem="{Binding SelectedKind}" Width="160" ToolTip.Tip="Show only one kind of file: Model for 3D models, Texture, Prefab, Audio..." />
         <ComboBox ItemsSource="{Binding SortChoices}" SelectedItem="{Binding SortBy}" Width="210" ToolTip.Tip="Sort by. Files inside a package are sorted the same way." />
-        <ToggleButton IsChecked="{Binding BaseAssetsOnly}" ToolTip.Tip="On: list only 3D models (.fbx, .obj, .blend...) and the packages they came in. A model's textures and materials are in its Related list. Off: list every file.">
-          <TextBlock Text="🧩 Models only" />
-        </ToggleButton>
         <ToggleButton IsChecked="{Binding ShowTiles}" ToolTip.Tip="Show thumbnails instead of a list">
           <TextBlock Text="▦ Tiles" />
         </ToggleButton>

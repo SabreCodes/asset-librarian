@@ -197,9 +197,9 @@ static class Bench
         Report("Switch back to library A", Measure(w, vm, () => Open(libA)));
 
         // Typing: how long the window is frozen per key, and how long until the final list shows.
-        foreach (var (label, models) in new[] { ("Models only", true), ("every file", false) })
+        foreach (var (label, kind) in new[] { ("only models", "Model"), ("every file", "All kinds") })
         {
-            vm.BaseAssetsOnly = models; Settle(w, vm);
+            vm.SelectedKind = kind; Settle(w, vm);
             vm.SearchText = ""; Settle(w, vm);
             Report($"Type 'barrel', 8 keys/s ({label})", Measure(w, vm, () =>
             {
@@ -208,7 +208,6 @@ static class Bench
             Console.WriteLine("   " + vm.ResultCount);
             Report($"Clear the search ({label})", Measure(w, vm, () => vm.SearchText = ""));
         }
-        vm.BaseAssetsOnly = true; Settle(w, vm);
         Report("Show tiles", Measure(w, vm, () => vm.ShowTiles = true));
         Report("Back to list", Measure(w, vm, () => vm.ShowTiles = false));
         Report("Type 'crate' after tiles were shown once", Measure(w, vm, () => { foreach (var p in Prefixes("crate")) { Key(w, () => vm.SearchText = p); Pump(w, 120); } }));

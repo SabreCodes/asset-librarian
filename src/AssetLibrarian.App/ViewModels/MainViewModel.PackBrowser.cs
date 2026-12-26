@@ -233,7 +233,7 @@ public partial class MainViewModel
 
     /// <summary>
     /// Opens a pack: Library shows just its assets, or the Source page when all it has is source files (a .blend, a
-    /// SourceFiles zip). Its cover (or first model) is picked, so the preview shows this pack and not the last file you looked at.
+    /// SourceFiles zip). Its first model (or cover) is picked, so the preview shows this pack and not the last file you looked at.
     /// </summary>
     [RelayCommand]
     private void OpenPack(PackCard? card)
@@ -253,13 +253,13 @@ public partial class MainViewModel
         if (first != null) Ui?.SelectAssets(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { first.Record.Id }, revealMissing: false);
     }
 
-    /// <summary>What to show first when a pack is opened: its cover if listed, else its first model or .blend, else its first file.</summary>
+    /// <summary>What to show first when a pack is opened: its first model or .blend, else its cover if listed, else its first file.</summary>
     private AssetItem? FirstToPreview(PackCard card)
     {
         var listed = Assets.Where(a => a.View == card.View).ToList();
-        return listed.FirstOrDefault(a => card.Cover != null && a.Record.Id.Equals(card.Cover.Record.Id, StringComparison.OrdinalIgnoreCase))
-               ?? listed.Where(a => a.Record.Kind is AssetKind.Model or AssetKind.SourceArt && !a.Record.IsInContainer)
-                        .OrderBy(a => a.Record.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault()
+        return listed.Where(a => a.Record.Kind is AssetKind.Model or AssetKind.SourceArt && !a.Record.IsInContainer)
+                     .OrderBy(a => a.Record.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault()
+               ?? listed.FirstOrDefault(a => card.Cover != null && a.Record.Id.Equals(card.Cover.Record.Id, StringComparison.OrdinalIgnoreCase))
                ?? listed.FirstOrDefault();
     }
 }

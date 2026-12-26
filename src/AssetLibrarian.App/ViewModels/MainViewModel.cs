@@ -75,8 +75,6 @@ public partial class MainViewModel : ObservableObject
     public ObservableCollection<LibraryChoice> LibraryChoices { get; } = new();
     [ObservableProperty] private LibraryChoice? _selectedLibrary;
     private bool _switchingLibrary;
-    /// <summary>Show models without the textures/materials they use (those appear under Related).</summary>
-    [ObservableProperty] private bool _baseAssetsOnly = true;
     // Tags for the selected asset
     [ObservableProperty] private string _editTags = "";
     [ObservableProperty] private string _suggestedTags = "";
@@ -510,7 +508,6 @@ public partial class MainViewModel : ObservableObject
     // bound to the list made up to 20,000 tiles on each search and asked for their thumbnails.
     public IEnumerable<AssetItem>? ListItems => ShowTiles ? null : Assets;
     public IEnumerable<AssetItem>? TileItems => ShowTiles ? Assets : null;
-    partial void OnBaseAssetsOnlyChanged(bool value) => ApplyFilter();
     partial void OnSourceModeChanged(bool value)
     {
         RefreshPacks(filter: false); // the Source page also lists packs that only have parked .blend files
@@ -710,7 +707,7 @@ public partial class MainViewModel : ObservableObject
     }
 
     private sealed record FilterView(LibraryView View, AssetRecord[] Assets, AssetRecord[] BlendSources, Dictionary<string, PackInfo> Packs);
-    private sealed record FilterInput(List<FilterView> Views, string[] Words, bool KindSet, AssetKind Kind, bool Tiles, bool ModelsOnly,
+    private sealed record FilterInput(List<FilterView> Views, string[] Words, bool KindSet, AssetKind Kind, bool Tiles,
         bool SourceMode, PackInfo? Pack, LibraryView? PackView, FileSort Sort, Dictionary<string, bool> Choices, Dictionary<string, FileSort> Sorts,
         HashSet<string>? Packs = null);
     private sealed record FilterResult(List<AssetItem> Items, string Count);
@@ -723,7 +720,7 @@ public partial class MainViewModel : ObservableObject
             _views.Where(v => v.Catalogue != null).Select(v => new FilterView(v, v.Catalogue!.Assets.ToArray(), v.BlendSources.ToArray(), v.Catalogue.PackIndex())).ToList(),
             string.IsNullOrWhiteSpace(SearchText) ? Array.Empty<string>() : SearchText.Split(' ', StringSplitOptions.RemoveEmptyEntries),
             kindSet, kindSet ? Enum.Parse<AssetKind>(SelectedKind) : AssetKind.Other,
-            ShowTiles, BaseAssetsOnly, SourceMode, SelectedPack?.Info, SelectedPack?.View, ListSorting.Parse(SortBy),
+            ShowTiles, SourceMode, SelectedPack?.Info, SelectedPack?.View, ListSorting.Parse(SortBy),
             new Dictionary<string, bool>(_packageChoice, StringComparer.OrdinalIgnoreCase),
             new Dictionary<string, FileSort>(_packageSort, StringComparer.OrdinalIgnoreCase),
             _openPacks == null ? null : new HashSet<string>(_openPacks, StringComparer.OrdinalIgnoreCase));
@@ -740,7 +737,7 @@ public partial class MainViewModel : ObservableObject
         var single = f.Views.Count == 1 ? f.Views[0] : null;
         var viewOf = new Dictionary<AssetRecord, FilterView>(ReferenceEqualityComparer.Instance);
         var packagesAt = new Dictionary<string, AssetRecord>(StringComparer.OrdinalIgnoreCase);
-        int hidden = 0, sources = 0;
+        int sources = 0;
         foreach (var fv in f.Views)
         {
             ct.ThrowIfCancellationRequested();
@@ -761,12 +758,6 @@ public partial class MainViewModel : ObservableObject
                     if (!(a.Name.Contains(w, StringComparison.OrdinalIgnoreCase)
                           || (a.InnerPath ?? a.Path).Contains(w, StringComparison.OrdinalIgnoreCase)
                           || a.Tags.Any(t => Tags.Matches(t, w)))) return;
-                // Models only: just 3D models (and .blend files, plus the packages themselves). A model's textures and
-                // materials are in its Related list.
-                // Picking a kind in the dropdown wins, so "Texture" still lists textures with the button on.
-                // Inside a package everything shows (sounds, images...), except the textures and materials a model in it
-                // uses: those open under the model.
-                if (f.ModelsOnly && !f.KindSet && (a.IsInContainer ? v.Groups?.IsRelatedOnly(a.Id) == true : !IsModelLike(a))) { hidden++; return; }
                 all.Add(a);
                 if (single == null) viewOf[a] = fv;
             }
@@ -825,7 +816,6 @@ public partial class MainViewModel : ObservableObject
         }
         var count = (total > cap ? $"{total:N0} matches, showing the first {cap:N0} (narrow the search)" : $"{total:N0} items") +
                     (insideCount > 0 ? $" · {insideCount:N0} inside packages (▸ opens one)" : "") +
-                    (hidden > 0 ? $" · {hidden:N0} other files hidden by Models only (textures, materials, prefabs...)" : "") +
                     (!f.SourceMode && sources > 0 ? $" · {sources:N0} source files are on the Source page" : "");
         return new FilterResult(items, count);
     }
@@ -842,12 +832,6 @@ public partial class MainViewModel : ObservableObject
             Current = null;
         }
     }
-
-    /// <summary>What "Models only" keeps: meshes, .blend files and other editable originals (on the Source page), and
-    /// the packages/archives themselves (click one to look inside).</summary>
-    internal static bool IsModelLike(AssetRecord a) =>
-        a.Kind is AssetKind.Model or AssetKind.SourceArt
-        || !a.IsInContainer && a.Kind is AssetKind.UnityPackage or AssetKind.Archive;
 
     public void OnSelectionChanged(IEnumerable<AssetItem> selected)
     {
