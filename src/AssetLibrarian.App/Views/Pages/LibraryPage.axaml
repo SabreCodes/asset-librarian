@@ -257,7 +257,7 @@
           </DockPanel>
 
           <!-- Info, Tags, Related: one scroll area, each section collapses to give the preview more room -->
-          <ScrollViewer IsVisible="{Binding Current, Converter={x:Static ObjectConverters.IsNotNull}}">
+          <ScrollViewer AllowAutoHide="False" IsVisible="{Binding Current, Converter={x:Static ObjectConverters.IsNotNull}}">
             <StackPanel Spacing="4" Margin="0,0,16,0">
               <Expander IsExpanded="True" HorizontalAlignment="Stretch">
                 <Expander.Header>

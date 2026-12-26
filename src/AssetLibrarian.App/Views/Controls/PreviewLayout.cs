@@ -105,9 +105,14 @@ public class PreviewStack : Panel
         for (int i = 0; i < others.Count; i++) _heights[Children.IndexOf(others[i])] = give[i];
         if (grower != null) _heights[Children.IndexOf(grower)] = Math.Max(previewMin, room - give.Sum());
 
-        // Children keep their natural (unlimited) measure and are only arranged smaller: that way, when a section opens
-        // or a list fills in, its new natural size reaches this panel and the room is shared out again. The scroll areas
-        // inside them scroll within the height they're arranged at.
+        // A child that has to be smaller than it wants is measured again at the height it gets. Without that its scroll area
+        // believes everything is on screen and never scrolls. It's still safe when a list fills in later: a squeezed
+        // child's share doesn't depend on how much more it wants, and one that shrinks to fit reports its new size.
+        foreach (var k in kids)
+        {
+            double h = _heights[Children.IndexOf(k)];
+            if (h < natural[k] - 0.01) k.Measure(new Size(width, h));
+        }
         return new Size(width, total);
     }
 

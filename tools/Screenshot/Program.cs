@@ -830,6 +830,62 @@ if (args[0] == "importlist")
     return 0;
 }
 
+// "scrollpanel <library> <outDir> <archive>": turns the mouse wheel over every scroll area in the preview panel (Info/Tags/
+// Related, the "what's inside" picker, the Import review's variations) at a few window sizes. Exits 1 if any end can't be reached.
+if (args[0] == "scrollpanel")
+{
+    bool allOk = true;
+    void Check(Avalonia.Controls.Window win, string name)
+    {
+        var panel = win.GetVisualDescendants().OfType<AssetLibrarian.App.Views.Controls.PreviewStack>().First(p => p.IsEffectivelyVisible);
+        Save(win, Path.Combine(args[2], name + "-1-top.png"));
+        // Only the panel's own scroll areas, not the ones inside text boxes and lists.
+        foreach (var area in panel.GetVisualDescendants().OfType<Avalonia.Controls.ScrollViewer>().Where(a => a.IsEffectivelyVisible && a.TemplatedParent == null).ToList())
+        {
+            var content = (Avalonia.Controls.Control)area.Content!;
+            // Near the left edge, clear of lists that scroll by themselves.
+            var at = area.TranslatePoint(new Point(4, area.Bounds.Height / 2), win)!.Value;
+            for (int i = 0; i < 40; i++) { win.MouseWheel(at, new Vector(0, -1)); Pump(10); }
+            Pump(300);
+            double bottom = content.TranslatePoint(new Point(0, content.Bounds.Height), area)!.Value.Y;
+            bool ok = bottom <= area.Bounds.Height + 1;
+            allOk &= ok;
+            Console.WriteLine($"{name}: {content.GetType().Name} shown {area.Bounds.Height:0}, content {content.Bounds.Height:0}, scrolled {area.Offset.Y:0}: {(ok ? "end reachable" : "CUT OFF")}");
+        }
+        Save(win, Path.Combine(args[2], name + "-2-bottom.png"));
+    }
+    foreach (var (pw, ph) in new[] { (1920, 1030), (1280, 720) })
+    {
+        var cvm = new MainViewModel();
+        var cw = new MainWindow { DataContext = cvm, Width = pw, Height = ph };
+        cw.Show();
+        cvm.OpenLibrary(args[1]);
+        Pump(1200);
+        foreach (var kind in new[] { AssetLibrarian.Core.Model.AssetKind.Model, AssetLibrarian.Core.Model.AssetKind.Archive })
+        {
+            var row = cvm.Assets.FirstOrDefault(a => a.Record.Kind == kind && !a.Record.IsInContainer);
+            if (row == null) { Console.WriteLine($"no {kind} in the library"); continue; }
+            cw.SelectAssets(new HashSet<string> { row.Record.Id }, false);
+            Pump(2500);
+            Check(cw, $"library-{kind}-{ph}".ToLowerInvariant());
+            // Collapsing Info gives its room to the preview; opening it again squeezes the area and it still scrolls.
+            var info = cw.GetVisualDescendants().OfType<Avalonia.Controls.Expander>().First(x => x.IsEffectivelyVisible && x.Header is Avalonia.Controls.TextBlock { Text: "Info" });
+            info.IsExpanded = false; Pump(800);
+            Check(cw, $"library-{kind}-{ph}-info-closed".ToLowerInvariant());
+            info.IsExpanded = true; Pump(800);
+            Check(cw, $"library-{kind}-{ph}-info-reopened".ToLowerInvariant());
+        }
+        var review = new ImportReviewViewModel(cvm, new List<string> { args[3] });
+        _ = cw.ShowImportReview(review);
+        Pump(1500);
+        review.Selected = review.Entries.First(e => e.Entry.Name.EndsWith(".obj", StringComparison.OrdinalIgnoreCase) || e.Entry.Name.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase));
+        Pump(2000);
+        Check(cw, $"import-{ph}");
+        cw.Close();
+    }
+    return allOk ? 0 : 1;
+}
+
 if (args[0] == "setup")
 {
     var uvm = new MainViewModel();

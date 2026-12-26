@@ -8,6 +8,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Only for the preview panel's layout class below, tested in a window that isn't shown on screen. -->
+    <PackageReference Include="Avalonia" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Headless" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -20,6 +24,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\AssetLibrarian.Core\AssetLibrarian.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\AssetLibrarian.App\Views\Controls\PreviewLayout.cs" Link="PreviewLayout.cs" />
   </ItemGroup>
 
   <ItemGroup>
