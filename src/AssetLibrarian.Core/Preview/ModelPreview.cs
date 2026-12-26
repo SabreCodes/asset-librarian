@@ -76,11 +76,11 @@ public static class ModelPreview
             if (mat.HasTextureDiffuse && !string.IsNullOrEmpty(mat.TextureDiffuse.FilePath))
                 model.TextureNames.Add(System.IO.Path.GetFileName(mat.TextureDiffuse.FilePath.Replace('\\', '/')));
 
-        Walk(scene, scene.RootNode, Matrix4x4.Identity, model);
+        Walk(scene, scene.RootNode, Matrix4x4.Identity, model, LinearColours.UsedBy(path));
         return model;
     }
 
-    private static void Walk(Scene scene, Node node, Matrix4x4 parent, PreviewModel model)
+    private static void Walk(Scene scene, Node node, Matrix4x4 parent, PreviewModel model, bool linear)
     {
         // Assimp matrices are row-major with column vectors; System.Numerics uses row vectors, so transpose.
         var t = node.Transform;
@@ -103,15 +103,16 @@ public static class ModelPreview
                 if (mat.HasColorDiffuse)
                 {
                     var c = mat.ColorDiffuse;
-                    pm.Colour = 0xFF000000u | (uint)(Byte(c.R) << 16 | Byte(c.G) << 8 | Byte(c.B));
-                    pm.HasOwnColour = IsRealColour(c.R, c.G, c.B);
+                    var (red, green, blue) = linear ? (LinearColours.ToScreen(c.R), LinearColours.ToScreen(c.G), LinearColours.ToScreen(c.B)) : (c.R, c.G, c.B);
+                    pm.Colour = 0xFF000000u | (uint)(Byte(red) << 16 | Byte(green) << 8 | Byte(blue));
+                    pm.HasOwnColour = IsRealColour(c.R, c.G, c.B); // the file's own numbers: a mid grey (0.3) is a choice, 0.8 the default
                 }
                 if (mat.HasTextureDiffuse) pm.TextureName = System.IO.Path.GetFileName(mat.TextureDiffuse.FilePath?.Replace('\\', '/') ?? "");
                 if (!string.IsNullOrEmpty(pm.TextureName)) pm.HasOwnColour = false; // the texture is the colour
             }
             model.Meshes.Add(pm);
         }
-        foreach (var child in node.Children) Walk(scene, child, world, model);
+        foreach (var child in node.Children) Walk(scene, child, world, model, linear);
     }
 
     /// <summary>A colour someone chose, not a default: it has a tint, or it's clearly darker than the usual grey.</summary>
@@ -161,7 +162,8 @@ public static class ModelPreview
                 var n = Vector3.Cross(b - a, c - a);
                 if (n.LengthSquared() < 1e-20f) continue;
                 n = Vector3.Normalize(n);
-                float shade = 0.38f + 0.62f * Math.Abs(Vector3.Dot(n, light));
+                // Light adds up in linear light, so the amount is turned into a screen value: sides facing away stay readable.
+                float shade = LinearColours.ToScreen(0.25f + 0.75f * Math.Abs(Vector3.Dot(n, light)));
 
                 // Project (camera looks down -Z from +dist).
                 bool behind = false;

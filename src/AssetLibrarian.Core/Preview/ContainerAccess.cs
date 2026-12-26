@@ -17,6 +17,11 @@ public static class ContainerAccess
         if (a.UnityGuid != null)
             return UnityPackageReader.ExtractToTemp(container, a.UnityGuid, a.Extension, paths.TempDir);
 
+        // An .obj finds its colours and textures through the .mtl files beside it, so those come out with it.
+        if (a.Extension.Equals(".obj", StringComparison.OrdinalIgnoreCase) && a.InnerPath is { } inner)
+            return ObjWithMaterials(container, inner, Path.Combine(paths.TempDir, "obj-preview",
+                Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{a.Path}|{new FileInfo(container).LastWriteTimeUtc.Ticks}")))[..16]));
+
         Directory.CreateDirectory(paths.TempDir);
         var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(a.Id)))[..16];
         var target = Path.Combine(paths.TempDir, key + a.Extension);
@@ -28,6 +33,15 @@ public static class ContainerAccess
         using (var dst = File.Create(target))
             src.CopyTo(dst);
         return target;
+    }
+
+    private static string? ObjWithMaterials(string container, string inner, string tempDir)
+    {
+        static string Folder(string p) => p.LastIndexOf('/') is var i && i < 0 ? "" : p[..i];
+        var want = ArchiveContents(container).Select(e => e.Path)
+            .Where(p => p == inner || p.EndsWith(".mtl", StringComparison.OrdinalIgnoreCase) && Folder(p).Equals(Folder(inner), StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        return ExtractArchiveToTemp(container, want, tempDir).GetValueOrDefault(inner);
     }
 
     /// <summary>True for an archive entry that's Mac or Windows clutter (__MACOSX folder, ._ files, .DS_Store, Thumbs.db, Unity .meta sidecars).</summary>
