@@ -1040,8 +1040,9 @@ public partial class MainViewModel : ObservableObject
             {
                 try
                 {
-                    var file = m.Folder == null ? null : Path.Combine(m.Folder, mesh.TextureName);
-                    if (file == null || !File.Exists(file))
+                    var file = m.Folder == null ? null : Directory.EnumerateFiles(m.Folder, "*", SearchOption.AllDirectories)
+                        .FirstOrDefault(f => Path.GetFileName(f).Equals(mesh.TextureName, StringComparison.OrdinalIgnoreCase)); // Blender may use a "preview.fbm" folder
+                    if (file == null)
                         file = view.Catalogue?.Assets.FirstOrDefault(t => t.Kind == AssetKind.Texture && !t.IsInContainer && !PackDetector.InQuarantine(t.Path)
                             && t.PackKey.Equals(a.PackKey, StringComparison.OrdinalIgnoreCase) && t.Name.Equals(mesh.TextureName, StringComparison.OrdinalIgnoreCase)) is { } t
                             ? view.Paths.Full(t.Path) : null;
