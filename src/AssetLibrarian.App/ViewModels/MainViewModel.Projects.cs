@@ -20,8 +20,10 @@ public partial class LinkItem : ObservableObject
     public LinkStatus Status { get; }
     public string StatusText => Status.Text;
     public bool HasProblem => Status.State is LinkState.MissingInUnity or LinkState.NotInLibrary;
-    public string Glyph => Link.IsPack ? "📦" : AssetItem.GlyphFor(Link.Kind);
-    public string Details => Link.IsPack
+    public string Glyph => Link.IsPack ? "📦" : Link.IsImport ? "📋" : AssetItem.GlyphFor(Link.Kind);
+    public string Details => Link.IsImport
+        ? $"From a JSON list · {Link.ImportedFrom} · {Link.Licence ?? "licence not known"} · sent {Link.Added:d MMM yyyy}"
+        : Link.IsPack
         ? $"Whole pack · {Library} · {Link.AssetPath} · sent {Link.Added:d MMM yyyy}"
         : $"{Library} · {Link.AssetPath}{(Link.InnerPath != null ? " › " + Link.InnerPath : "")} · linked {Link.Added:d MMM yyyy}";
     [ObservableProperty] private bool _isChecked;
@@ -199,8 +201,9 @@ public partial class MainViewModel
         var libs = new Dictionary<string, LibraryView?>(StringComparer.OrdinalIgnoreCase);
         foreach (var l in SortLinks(_manifest.Links))
         {
-            if (!libs.TryGetValue(l.Library, out var lib)) libs[l.Library] = lib = LibraryFor(l.Library);
-            var has = lib?.Catalogue != null && (l.IsPack
+            LibraryView? lib = null;
+            if (!l.IsImport && !libs.TryGetValue(l.Library, out lib)) libs[l.Library] = lib = LibraryFor(l.Library);
+            var has = l.IsImport || lib?.Catalogue != null && (l.IsPack
                 ? lib.Catalogue.Packs.Any(p => p.Key.Equals(l.PackKey, StringComparison.OrdinalIgnoreCase))
                 : ProjectSync.Resolve(l, lib.Catalogue) != null);
             ProjectLinks.Add(new LinkItem(l, LibraryLabel(l.Library), ProjectSync.Status(project, l, has, app: app.Name)));
@@ -386,8 +389,12 @@ public partial class MainViewModel
         if (project == null || _manifest == null || _plan == null) return;
         var plan = _plan; var m = _manifest;
         RemovalPending = false; _plan = null;
-        var first = plan.Links[0].Library;
-        var lib = new LibraryPaths(Settings.Libraries.Any(l => AppSettings.SamePath(l.Root, first)) || Directory.Exists(first) ? first : Settings.Libraries[0].Root);
+        // Files from a JSON list came from an archive folder, which is never written to: they go to a real library's _ToDelete.
+        var first = plan.Links.FirstOrDefault(l => !l.IsImport)?.Library;
+        var known = first != null && (Settings.Libraries.Any(l => AppSettings.SamePath(l.Root, first)) || Directory.Exists(first));
+        var home = known ? first : Settings.LibraryRoot ?? Settings.Libraries.FirstOrDefault()?.Root;
+        if (home == null) { Status = "Add a library first (Settings): removed files are kept in its _ToDelete folder."; return; }
+        var lib = new LibraryPaths(home);
         await RunBusy("Removing from " + SelectedProject!.Name, async ct =>
         {
             var app = SelectedProject!.App;

@@ -75,7 +75,7 @@ public static class ProjectAvailability
         var there = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var gone = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         bool Exists(ProjectCopy c) => project == null || File.Exists(Path.Combine(project, c.Rel));
-        foreach (var l in m.Links.Where(l => AppSettings.SamePath(l.Library, library)))
+        foreach (var l in m.Links.Where(l => !l.IsImport && AppSettings.SamePath(l.Library, library)))
         {
             // Files the app made itself (colour materials) and .meta files say nothing about the library asset.
             var copies = l.Copies.Where(c => c.Size != ProjectSync.MadeInUnity && !c.Rel.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)).ToList();

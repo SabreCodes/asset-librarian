@@ -54,6 +54,9 @@ own, shows it before you open anything, keeps every pack's licence attached, and
   them. For Unity a small Editor add-on is installed for you.
 - **Tools.** Tidy up into `Domain/Author/Pack/...` (previewed first, undoable), find duplicates, split multi-model
   FBX/OBJ files, and copy-and-paste download helpers for stores whose terms allow them.
+- **Send files from a list.** Open a JSON list of files (for example one an AI made for your game) on the Tools page and
+  the app takes them out of your original archives, even an archive inside an archive, and puts them in your Unity
+  project. You see the groups and licences first, and nothing is overwritten. [The format](docs/IMPORT-LIST.md).
 - **Licences from a web page.** Save a seller's licence page (by link, pasted text or a saved PDF/page) as a dated,
   word-for-word copy in `_Licenses`, tick any restrictions yourself, and pick it when importing. "Check for changes"
   keeps a new dated copy if the terms change; the app never summarises them.

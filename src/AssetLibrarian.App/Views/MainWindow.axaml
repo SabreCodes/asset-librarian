@@ -99,6 +99,13 @@
             <StackPanel Spacing="12" MaxWidth="900" HorizontalAlignment="Left">
               <Border Classes="card">
                 <StackPanel Spacing="6">
+                  <TextBlock Text="📋 Send files from a list" FontWeight="SemiBold" />
+                  <TextBlock Classes="dim" TextWrapping="Wrap" Text="Opens a JSON list of files (for example one an AI made for your game) and sends them from your original archives straight into the Unity project it names. You see the groups, the licences and the total first. Nothing in the project is overwritten, the archives are only read, and the Projects page can take the files out again." />
+                  <Button Command="{Binding OpenImportListCommand}" HorizontalAlignment="Left"><TextBlock Text="Open a JSON list…" /></Button>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="6">
                   <TextBlock Text="🧹 Tidy up" FontWeight="SemiBold" />
                   <TextBlock Classes="dim" TextWrapping="Wrap" Text="Builds a preview of a tidy folder layout (Domain / Author / Pack / type, the way Unity packs are laid out) and offers to extract any zips first. Nothing moves until you click 'Move ticked files'." />
                   <Button Command="{Binding OrganiseCommand}" HorizontalAlignment="Left"><TextBlock Text="Preview a tidy-up" /></Button>

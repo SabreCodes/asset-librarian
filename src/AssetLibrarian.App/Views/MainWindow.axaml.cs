@@ -192,6 +192,7 @@ public partial class MainWindow : AppWindow, IUiHost
 
     public Task ShowDuplicates(DuplicatesViewModel vm) { Navigate("tools"); return ToolsPage.ShowResult(new DuplicatesView(), vm); }
     public Task ShowSmartTags(SmartTagsViewModel vm) { Navigate("tools"); return ToolsPage.ShowResult(new SmartTagsView(), vm); }
+    public Task ShowProjectImport(ProjectImportViewModel vm) { Navigate("tools"); return ToolsPage.ShowResult(new ProjectImportView(), vm); }
     public Task ShowDeleteReview(DeleteReviewViewModel vm) { Navigate("deletes"); return DeletesPage.ShowResult(new DeleteReviewView(), vm); }
 
     public Task ShowSettings(SettingsViewModel vm)
@@ -272,12 +273,12 @@ public partial class MainWindow : AppWindow, IUiHost
 
     public Task ShowImportReview(ImportReviewViewModel vm) { Navigate("import"); return ImportPage.ShowResult(new ImportReviewView(), vm); }
 
-    public async Task<string?> PickFile(string title)
+    public async Task<string?> PickFile(string title, string typeName = "Delete list", params string[] patterns)
     {
         var res = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = title, AllowMultiple = false,
-            FileTypeFilter = new[] { new FilePickerFileType("Delete list") { Patterns = new[] { "*.csv", "*.txt", "*.json" } }, FilePickerFileTypes.All },
+            FileTypeFilter = new[] { new FilePickerFileType(typeName) { Patterns = patterns.Length > 0 ? patterns : new[] { "*.csv", "*.txt", "*.json" } }, FilePickerFileTypes.All },
         });
         return res.FirstOrDefault()?.TryGetLocalPath();
     }

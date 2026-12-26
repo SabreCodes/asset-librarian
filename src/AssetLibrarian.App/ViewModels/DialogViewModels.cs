@@ -14,11 +14,12 @@ namespace AssetLibrarian.App.ViewModels;
 public interface IUiHost
 {
     Task<string?> PickFolder(string title);
-    Task<string?> PickFile(string title);
+    Task<string?> PickFile(string title, string typeName = "Delete list", params string[] patterns);
     Task<string?> PickUndo(List<string> batches);
     Task ShowOrganise(OrganiseViewModel vm);
     Task ShowDuplicates(DuplicatesViewModel vm);
     Task ShowSmartTags(SmartTagsViewModel vm);
+    Task ShowProjectImport(ProjectImportViewModel vm);
     Task ShowDeleteReview(DeleteReviewViewModel vm);
     Task ShowSettings(SettingsViewModel vm);
     Task ShowSetup(SetupViewModel vm);

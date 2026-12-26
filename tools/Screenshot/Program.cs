@@ -804,6 +804,32 @@ if (args[0] == "duppacks")
     return 0;
 }
 
+// "importlist <library> <outDir> <list.json> <unityProject>": Tools > Send files from a list: the card, the check page, then the result.
+if (args[0] == "importlist")
+{
+    var jvm = new MainViewModel();
+    var jw = new MainWindow { DataContext = jvm, Width = 1500, Height = 1000 };
+    jw.Show();
+    jvm.OpenLibrary(args[1]);
+    jvm.ProjectChoices.Add(new AssetLibrarian.Core.Model.ProjectEntry { Name = Path.GetFileName(args[4]), UnityPath = args[4] });
+    Pump(1000);
+    jw.Navigate("tools");
+    Pump(800);
+    Save(jw, Path.Combine(args[2], "1-tools-card.png"));
+    _ = (Task)typeof(MainViewModel).GetMethod("OpenImportListFile", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(jvm, new object[] { args[3] })!;
+    Pump(3000);
+    Save(jw, Path.Combine(args[2], "2-check.png"));
+    var page = jw.GetVisualDescendants().OfType<AssetLibrarian.App.Views.Pages.ProjectImportView>().First();
+    _ = ((ProjectImportViewModel)page.DataContext!).SendCommand.ExecuteAsync(null);
+    Pump(3000);
+    Save(jw, Path.Combine(args[2], "3-sent.png"));
+    jvm.SelectedProject = jvm.ProjectChoices.Last();
+    jw.Navigate("unity");
+    Pump(1500);
+    Save(jw, Path.Combine(args[2], "4-projects.png"));
+    return 0;
+}
+
 if (args[0] == "setup")
 {
     var uvm = new MainViewModel();
