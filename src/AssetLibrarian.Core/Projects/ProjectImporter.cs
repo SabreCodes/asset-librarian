@@ -149,9 +149,10 @@ public static class ProjectImporter
 
     private static void Save(string project, ProjectManifest m)
     {
-        // A source that put nothing in the project (all of it was there, or nothing was found) needs no link.
-        m.Links.RemoveAll(l => l.IsImport && l.Copies.Count == 0);
-        if (m.Links.Count > 0 || File.Exists(ProjectSync.ManifestPath(project))) ProjectSync.Save(project, m);
+        // A source that put nothing in the project (all of it was there, or nothing was found) needs no link. The links stay in
+        // m itself: this also runs between archives, when later sources haven't had their turn yet.
+        var saved = new ProjectManifest { Version = m.Version, Links = m.Links.Where(l => !l.IsImport || l.Copies.Count > 0).ToList() };
+        if (saved.Links.Count > 0 || File.Exists(ProjectSync.ManifestPath(project))) ProjectSync.Save(project, saved);
     }
 
     /// <summary>Reads one archive or package. A damaged one is reported and doesn't stop the rest.</summary>

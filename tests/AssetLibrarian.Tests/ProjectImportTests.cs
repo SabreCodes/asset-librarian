@@ -105,6 +105,17 @@ public class ProjectImportTests : IDisposable
     }
 
     [Fact]
+    public void Every_source_is_tracked_when_they_come_from_different_archives()
+    {
+        object One(string n) => new { name = n, kind = "archive", container = new[] { n + ".zip" }, files = new[] { new { path = "a.fbx", to = $"Assets/{n}/a.fbx" } } };
+        foreach (var n in new[] { "One", "Two", "Three" }) File.WriteAllBytes(Path.Combine(Root, n + ".zip"), Zip(("a.fbx", T(n))));
+        Assert.Equal(3, Send(List(new[] { One("One"), One("Two"), One("Three") })).Written);
+        var links = ProjectSync.Load(Proj).Links;
+        Assert.Equal(new[] { "One", "Two", "Three" }, links.Select(l => l.Name));
+        Assert.All(links, l => Assert.Single(l.Copies));
+    }
+
+    [Fact]
     public void Sending_again_adds_only_what_is_missing_and_keeps_edits()
     {
         WriteZipPack();
