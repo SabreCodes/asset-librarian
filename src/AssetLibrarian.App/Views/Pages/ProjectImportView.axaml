@@ -1,0 +1,92 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AssetLibrarian.App.Views.Pages.ProjectImportView">
+  <DockPanel Margin="28,20,28,20">
+    <StackPanel DockPanel.Dock="Top" Spacing="8" Margin="0,0,0,12">
+      <Button Content="← Back" Command="{Binding DismissCommand}" ToolTip.Tip="Leave this page. Files already sent stay in the project." />
+      <TextBlock Text="{Binding Title}" Classes="title" FontSize="24" TextWrapping="Wrap" />
+      <ItemsControl ItemsSource="{Binding Projects}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <WrapPanel ItemSpacing="10" LineSpacing="4" Margin="0,0,0,4">
+              <TextBlock Text="{Binding Label}" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <ComboBox ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected}" DisplayMemberBinding="{Binding Name}" MinWidth="220" PlaceholderText="Pick a project..." />
+              <TextBlock Text="{Binding Where}" Classes="dim" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+            </WrapPanel>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Classes="dim" TextWrapping="Wrap" Text="{Binding ArchiveRoot, StringFormat='Archives are read from {0}'}" />
+      <TextBlock Classes="dim" TextWrapping="Wrap" Text="{Binding Needed}" IsVisible="{Binding Needed, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    </StackPanel>
+
+    <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
+      <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                 IsVisible="{Binding Warning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <TextBlock Text="{Binding Caution}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                 IsVisible="{Binding Caution, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <Button Classes="accent" Content="{Binding SendText}" Command="{Binding SendCommand}" />
+      <Border Classes="card" IsVisible="{Binding Result, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <ScrollViewer MaxHeight="220">
+          <StackPanel Spacing="8">
+            <SelectableTextBlock Text="{Binding Result}" TextWrapping="Wrap" />
+            <Button Content="Copy the full list of problems and notes" Command="{Binding CopyDetailsCommand}" IsVisible="{Binding HasDetails}" />
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </StackPanel>
+
+    <Grid ColumnDefinitions="300,12,*">
+      <Border Classes="card" Padding="12" IsVisible="{Binding HasGroups}">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Text="Groups" FontWeight="SemiBold" />
+          <TextBlock DockPanel.Dock="Top" Classes="dim" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6"
+                     Text="A file is sent when at least one of its groups is ticked." />
+          <ScrollViewer>
+            <ItemsControl ItemsSource="{Binding Groups}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <CheckBox IsChecked="{Binding Include}" ToolTip.Tip="{Binding About}">
+                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                  </CheckBox>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </DockPanel>
+      </Border>
+      <Border Grid.Column="2" Classes="card" Padding="12">
+        <DockPanel>
+          <WrapPanel DockPanel.Dock="Top" ItemSpacing="8" LineSpacing="4" Margin="0,0,0,8">
+            <TextBlock Text="Where the files come from, and their licences" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Button Content="Tick all" Command="{Binding TickSourcesCommand}" />
+            <Button Content="Tick only confirmed licences" Command="{Binding TickKnownCommand}" ToolTip.Tip="Only sources that match a pack in your library, where you confirmed the licence" />
+          </WrapPanel>
+          <SelectableTextBlock DockPanel.Dock="Top" Text="{Binding ListProblems}" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,8"
+                               IsVisible="{Binding ListProblems, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <ListBox ItemsSource="{Binding Sources}" Background="Transparent">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <DockPanel Margin="0,3,16,3">
+                  <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Include}" IsEnabled="{Binding Used}" MinWidth="0" Margin="0,0,8,0" VerticalAlignment="Center" />
+                  <StackPanel Spacing="1">
+                    <WrapPanel ItemSpacing="10">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Count}" Classes="dim" FontSize="12" VerticalAlignment="Center" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding LicenceText}" Classes="dim" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding IsKnown}" />
+                    <TextBlock Text="{Binding LicenceText}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding IsUnconfirmed}" Foreground="{DynamicResource SystemFillColorCautionBrush}" />
+                    <TextBlock Text="{Binding LicenceText}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding IsRestricted}" Foreground="{DynamicResource SystemFillColorCriticalBrush}" />
+                    <TextBlock Text="{Binding Missing}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource SystemFillColorCriticalBrush}"
+                               IsVisible="{Binding Missing, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  </StackPanel>
+                </DockPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </DockPanel>
+</UserControl>

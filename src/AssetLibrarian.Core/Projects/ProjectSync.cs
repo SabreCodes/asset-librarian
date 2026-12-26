@@ -39,6 +39,12 @@ public sealed class ProjectLink
     /// and <see cref="AssetId"/> is empty.</summary>
     public string? PackKey { get; set; }
     public bool IsPack => !string.IsNullOrEmpty(PackKey);
+    /// <summary>Set for files sent straight from an original archive by a JSON list (Tools): the archive chain they came from.
+    /// They were never in a library, so <see cref="Library"/> is the archive folder, which is only ever read.</summary>
+    public string? ImportedFrom { get; set; }
+    public bool IsImport => !string.IsNullOrEmpty(ImportedFrom);
+    /// <summary>What was known about the licence when a list file was sent (<see cref="ImportedFrom"/>).</summary>
+    public string? Licence { get; set; }
 }
 
 /// <summary>Saved as AssetLibrarian.links.json in the project folder (for Unity next to Assets, which Unity doesn't import),
@@ -59,9 +65,12 @@ public sealed class LinkStatus
     public int Present { get; set; }
     public int Missing { get; set; }
     public int Changed { get; set; }
+    /// <summary>Sent by a JSON list: only sending the list again can put missing files back.</summary>
+    public bool FromList { get; set; }
     public string Text => State switch
     {
         LinkState.NotInLibrary => "Can't find it in the library any more",
+        LinkState.MissingInUnity when FromList => $"{Missing} file(s) missing in {App} — send the JSON list again (Tools) to restore them",
         LinkState.MissingInUnity => $"{Missing} file(s) missing in {App} — Put back missing files restores them",
         LinkState.ChangedInUnity => $"In {App} ({Changed} file(s) edited there, they're kept as they are)",
         _ => $"In {App} ({Present} file(s))",
@@ -130,7 +139,7 @@ public static class ProjectSync
     }
 
     public static ProjectLink? Find(ProjectManifest m, string library, AssetRecord a) =>
-        m.Links.FirstOrDefault(l => !l.IsPack && AppSettings.SamePath(l.Library, library) && l.AssetId.Equals(a.Id, StringComparison.OrdinalIgnoreCase));
+        m.Links.FirstOrDefault(l => !l.IsPack && !l.IsImport && AppSettings.SamePath(l.Library, library) && l.AssetId.Equals(a.Id, StringComparison.OrdinalIgnoreCase));
 
     public static ProjectLink? FindPack(ProjectManifest m, string library, string packKey) =>
         m.Links.FirstOrDefault(l => l.IsPack && AppSettings.SamePath(l.Library, library) && l.PackKey!.Equals(packKey, StringComparison.OrdinalIgnoreCase));
@@ -177,7 +186,7 @@ public static class ProjectSync
     }
 
     /// <summary>Finds a link's asset in its library's catalogue: by id, else by path (ids can change when a file moves).</summary>
-    public static AssetRecord? Resolve(ProjectLink link, Catalogue cat) => link.IsPack ? null :
+    public static AssetRecord? Resolve(ProjectLink link, Catalogue cat) => link.IsPack || link.IsImport ? null :
         cat.Assets.FirstOrDefault(a => a.Id.Equals(link.AssetId, StringComparison.OrdinalIgnoreCase))
         ?? cat.Assets.FirstOrDefault(a => a.Path.Equals(link.AssetPath, StringComparison.OrdinalIgnoreCase)
                                           && string.Equals(a.InnerPath, link.InnerPath, StringComparison.OrdinalIgnoreCase));
@@ -214,6 +223,12 @@ public static class ProjectSync
         foreach (var link in m.Links)
         {
             ct.ThrowIfCancellationRequested();
+            if (link.IsImport)
+            {
+                var gone = Status(project, link, true).Missing;
+                if (gone > 0) report.Problems.Add($"{link.Name}: {gone} file(s) came from a JSON list, so send that list again (Tools) to put them back");
+                continue;
+            }
             var lib = library(link.Library);
             if (link.IsPack)
             {
@@ -315,7 +330,7 @@ public static class ProjectSync
 
     public static LinkStatus Status(string project, ProjectLink link, bool libraryHasIt, bool checkContents = false, string app = "Unity")
     {
-        var s = new LinkStatus { App = app };
+        var s = new LinkStatus { App = app, FromList = link.IsImport };
         foreach (var c in link.Copies.Where(c => !c.Rel.EndsWith(".meta", StringComparison.OrdinalIgnoreCase)))
         {
             var full = Path.Combine(project, c.Rel);
@@ -360,9 +375,12 @@ public static class ProjectSync
         var batch = Path.Combine(quarantineLibrary.ToDeleteDir, "Removed from " + OrganisePlanner.Safe(LibraryEntry.DefaultName(project)), DateTime.Now.ToString("yyyy-MM-dd HHmmss"));
         var log = new List<RemovedFile>();
         // Copies only ever come out of this folder (Unity: Assets, Unreal: Content, others: the project folder).
-        var assetsDir = ProjectApps.RemovalRoot(app, project);
+        var appRoot = ProjectApps.RemovalRoot(app, project);
+        // A JSON list can also put files beside Assets (e.g. ArtSource/), but never in Unity's own or hidden folders.
+        var listed = plan.Links.Where(l => l.IsImport).SelectMany(l => l.Copies).Select(c => c.Rel).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var rel in plan.ToMove)
         {
+            var assetsDir = listed.Contains(rel) && ProjectImportList.SafeTarget(rel) && !PathSafety.IsInside(Path.Combine(project, rel), appRoot) ? project : appRoot;
             foreach (var r in new[] { rel, rel + ".meta" })
             {
                 var from = Path.GetFullPath(Path.Combine(project, r));
@@ -425,6 +443,7 @@ public static class ProjectSync
         var m = Load(log.Project);
         foreach (var l in log.Links)
             if (!m.Links.Any(x => AppSettings.SamePath(x.Library, l.Library) && x.AssetId == l.AssetId
+                                  && string.Equals(x.ImportedFrom, l.ImportedFrom, StringComparison.OrdinalIgnoreCase)
                                   && string.Equals(x.PackKey, l.PackKey, StringComparison.OrdinalIgnoreCase))) m.Links.Add(l);
         Save(log.Project, m);
         File.Move(Path.Combine(batch, RemovedLogName), Path.Combine(batch, RemovedLogName + ".done"));

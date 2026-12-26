@@ -70,7 +70,7 @@ public partial class MainViewModel
             try { m = ProjectSync.Load(pr.UnityPath!); } catch (Exception) { continue; }
             // A whole pack sent in one go only counts when the whole pack is being deleted (every file it copied came from a
             // deleted asset); deleting one file of the pack leaves the project's copies alone.
-            var hit = m.Links.Where(l => l.IsPack
+            var hit = m.Links.Where(l => !l.IsImport).Where(l => l.IsPack
                 ? l.Copies.Any(c => c.SourceId != null) && l.Copies.Where(c => c.SourceId != null).All(c => ids.Contains(c.SourceId!))
                 : ids.Contains(l.AssetId) || paths.Contains(l.AssetPath)).ToList();
             if (hit.Count > 0) _deleteLinks.Add((pr, m, hit));

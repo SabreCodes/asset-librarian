@@ -58,6 +58,9 @@ The setup page asks for:
   double-click to reset.
 - **Send to a project**: select assets, then **🎮 Add to <project>**. Their textures and materials come along.
   The **Projects** page shows what's linked, **Sync** puts back anything missing, and **Remove** takes the copies out.
+- **Send files from a list** (Tools page): **Open a JSON list…**, check the project, groups and licences, then **Send**.
+  Files come straight from your original archives, which are only read. Sending the same list again adds only what's
+  missing. The **Projects** page lists each source and can take its files out. Format: `docs/IMPORT-LIST.md`.
 - **Delete**: **🗑 Delete** (or the Delete key) moves files to `_ToDelete`. The **Delete list** page has
   **Put back** and **Delete permanently**.
 - **.blend files** need Blender (free, blender.org). The app finds it, or you can set the path in Settings.
