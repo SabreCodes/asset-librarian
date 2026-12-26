@@ -648,7 +648,7 @@ public partial class ImportReviewViewModel : DialogBase
                     var blender = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(_main.Settings.BlenderPath);
                     if (blender == null) { PreviewText = "Install Blender (free, blender.org) to preview .blend files, or set its path in ⚙ Settings."; return; }
                     PreviewText = "Asking Blender for a preview (a few seconds)...";
-                    var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{r.SourcePath}|{e.Path}|{e.Size}|colours")))[..16];
+                    var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{r.SourcePath}|{e.Path}|{e.Size}|colours2")))[..16];
                     var fbx = await Task.Run(async () =>
                     {
                         var f = PackImporter.ExtractForPreview(r.SourcePath, e.Path, temp);

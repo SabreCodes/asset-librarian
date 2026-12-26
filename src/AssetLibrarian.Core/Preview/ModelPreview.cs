@@ -34,6 +34,8 @@ public sealed class PreviewModel
     public int Bones { get; set; }
     public int Materials { get; set; }
     public List<string> TextureNames { get; } = new();
+    /// <summary>Set for a model made by Blender for a preview: where it is, with the textures Blender copied.</summary>
+    public string? Folder { get; set; }
 }
 
 /// <summary>Loads FBX/OBJ/glTF/etc. with Assimp and draws it with a small software renderer (flat shaded, textured).</summary>
