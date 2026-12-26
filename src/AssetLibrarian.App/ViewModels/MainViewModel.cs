@@ -493,6 +493,7 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnSearchTextChanged(string value)
     {
+        _temporaryPackChoice.Clear(); // a new search shows its matches in every pack
         // Clearing the search (often done by the app itself before it shows something) updates the list at once.
         if (string.IsNullOrWhiteSpace(value)) ApplyFilter();
         else _ = SearchSoon();
@@ -506,7 +507,7 @@ public partial class MainViewModel : ObservableObject
     }
     // Only the view on show gets the items. The tiles don't scroll virtually (every tile is made), so a hidden tile view
     // bound to the list made up to 20,000 tiles on each search and asked for their thumbnails.
-    public IEnumerable<AssetItem>? ListItems => ShowTiles ? null : Assets;
+    public IEnumerable<object>? ListItems => ShowTiles ? null : Rows;
     public IEnumerable<AssetItem>? TileItems => ShowTiles ? Assets : null;
     partial void OnSourceModeChanged(bool value)
     {
@@ -576,20 +577,20 @@ public partial class MainViewModel : ObservableObject
     public void ToggleOpen(AssetItem? row)
     {
         if (row is not { CanOpen: true }) return;
-        var at = Assets.IndexOf(row);
+        var at = Rows.IndexOf(row);
         if (at < 0) return;
         var open = !row.IsOpen;
         _packageChoice[OpenKey(row)] = open;
         row.IsOpen = open;
         if (open)
         {
-            Assets.InsertRange(at + 1, RowsUnder(row)); // one change for all of them
+            InsertRows(at + 1, RowsUnder(row)); // one change for all of them
         }
         else
         {
             int n = 0;
-            while (at + 1 + n < Assets.Count && Assets[at + 1 + n].Depth > row.Depth) n++;
-            Assets.RemoveRange(at + 1, n);
+            while (at + 1 + n < Rows.Count && Rows[at + 1 + n] is AssetItem under && under.Depth > row.Depth) n++;
+            RemoveRows(at + 1, n);
         }
     }
 
@@ -629,7 +630,7 @@ public partial class MainViewModel : ObservableObject
             kids = ListSorting.Sort(row.RelatedIds.Select(id => row.View?.ById(id)).OfType<AssetRecord>().Where(r => !PackDetector.InQuarantine(r.Path)), FileSort.NameAToZ);
         foreach (var k in kids)
         {
-            var item = new AssetItem(k, packs?.GetValueOrDefault(k.PackKey), row.View) { Depth = row.Depth + 1 };
+            var item = new AssetItem(k, packs?.GetValueOrDefault(k.PackKey), row.View) { Depth = row.Depth + 1, UnderPack = row.UnderPack };
             rows.Add(item);
             // Textures under a model don't open again (a model's textures are the end of the line).
             if (row.IsPackage && item.CanOpen && choices.TryGetValue(OpenKey(item), out var open) && open)
@@ -639,6 +640,28 @@ public partial class MainViewModel : ObservableObject
             }
         }
         return rows;
+    }
+
+    /// <summary>The rows under a pack heading: its files, with any package or model in it that was opened before opened again.</summary>
+    private static List<AssetItem> ItemsOf(PackRow pack, IReadOnlyDictionary<string, bool> choices, IReadOnlyDictionary<string, FileSort> sorts) =>
+        ItemsFor(pack.Group.Files, _ => pack.Info, _ => pack.View, underPack: true, choices, sorts);
+
+    private static List<AssetItem> ItemsFor(IEnumerable<PackageRow> rows, Func<AssetRecord, PackInfo?> packOf, Func<AssetRecord, LibraryView?> viewOf,
+        bool underPack, IReadOnlyDictionary<string, bool> choices, IReadOnlyDictionary<string, FileSort> sorts)
+    {
+        var items = new List<AssetItem>();
+        foreach (var r in rows)
+        {
+            if (items.Count >= MaxListed) break;
+            var item = new AssetItem(r.Record, packOf(r.Record), viewOf(r.Record)) { Kids = r.Record.IsInContainer ? null : r.Kids, UnderPack = underPack };
+            items.Add(item);
+            if (!item.CanOpen) continue;
+            // A package opened by the user or by a search, or a model whose textures were opened.
+            if (!(choices.TryGetValue(OpenKey(item), out var chosen) ? chosen : item.IsPackage && r.Open)) continue;
+            item.IsOpen = true;
+            items.AddRange(RowsUnder(item, choices, sorts));
+        }
+        return items;
     }
 
     /// <summary>Tiles view: double-clicking a package shows it opened in the list view.</summary>
@@ -709,8 +732,8 @@ public partial class MainViewModel : ObservableObject
     private sealed record FilterView(LibraryView View, AssetRecord[] Assets, AssetRecord[] BlendSources, Dictionary<string, PackInfo> Packs);
     private sealed record FilterInput(List<FilterView> Views, string[] Words, bool KindSet, AssetKind Kind, bool Tiles,
         bool SourceMode, PackInfo? Pack, LibraryView? PackView, FileSort Sort, Dictionary<string, bool> Choices, Dictionary<string, FileSort> Sorts,
-        HashSet<string>? Packs = null);
-    private sealed record FilterResult(List<AssetItem> Items, string Count);
+        Dictionary<string, bool> PackChoices, HashSet<string>? Packs = null);
+    private sealed record FilterResult(IReadOnlyList<object> Rows, string Count);
 
     /// <summary>Everything the list depends on, copied, so the search can run in the background while the app carries on.</summary>
     private FilterInput CaptureFilter()
@@ -723,13 +746,14 @@ public partial class MainViewModel : ObservableObject
             ShowTiles, SourceMode, SelectedPack?.Info, SelectedPack?.View, ListSorting.Parse(SortBy),
             new Dictionary<string, bool>(_packageChoice, StringComparer.OrdinalIgnoreCase),
             new Dictionary<string, FileSort>(_packageSort, StringComparer.OrdinalIgnoreCase),
+            PackChoices(),
             _openPacks == null ? null : new HashSet<string>(_openPacks, StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>Works out the rows of the list. Touches nothing on screen, so it can run in the background.</summary>
     private static FilterResult ComputeFilter(FilterInput f, CancellationToken ct)
     {
-        if (f.Views.Count == 0) return new FilterResult(new(), "");
+        if (f.Views.Count == 0) return new FilterResult(Array.Empty<object>(), "");
         var words = f.Words;
         var all = new List<AssetRecord>();
         // Which library each listed file is in. With one library open (the usual case) that's always the same one, so the
@@ -786,7 +810,8 @@ public partial class MainViewModel : ObservableObject
         }
         int cap = f.Tiles ? MaxTiles : MaxListed;
         int total, insideCount = 0;
-        var items = new List<AssetItem>();
+        var items = new List<object>();
+        string where = "", note = "";
         if (f.Tiles)
         {
             total = all.Count;
@@ -802,27 +827,36 @@ public partial class MainViewModel : ObservableObject
             ct.ThrowIfCancellationRequested();
             total = rows.Count(r => r.Depth == 0);
             insideCount = all.Count(a => a.IsInContainer);
-            foreach (var r in rows.Where(r => r.Depth == 0))
+            if (f.Pack != null)
             {
-                if (items.Count >= cap) break;
-                var item = new AssetItem(r.Record, PackOf(r.Record), ViewOf(r.Record)) { Kids = r.Record.IsInContainer ? null : r.Kids };
-                items.Add(item);
-                // A package opened by the user or by a search, or a model whose textures were opened.
-                var open = item.IsPackage ? r.Open : item.CanOpen && f.Choices.TryGetValue(OpenKey(item), out var o) && o;
-                if (!open || !item.CanOpen) continue;
-                item.IsOpen = true;
-                items.AddRange(RowsUnder(item, f.Choices, f.Sorts));
+                // One pack picked: just its files, a heading would only repeat its name.
+                items.AddRange(ItemsFor(rows.Where(r => r.Depth == 0), PackOf, ViewOf, underPack: false, f.Choices, f.Sorts));
+            }
+            else
+            {
+                var groups = PackGroups.Build(rows, f.Sort, a => PackageKey(ViewOf(a), a.PackKey), PackName,
+                    k => f.PackChoices.TryGetValue(k, out var c) ? c : null, cap);
+                foreach (var g in groups)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var row = new PackRow(g, PackOf(g.Files[0].Record), ViewOf(g.Files[0].Record));
+                    items.Add(row);
+                    if (g.Open) items.AddRange(ItemsOf(row, f.Choices, f.Sorts));
+                }
+                if (groups.Count > 0) where = groups.Count == 1 ? " in 1 pack" : $" in {groups.Count:N0} packs";
+                if (groups.Any(g => g.HeldBack)) note = " · long list, so some packs start closed (▸ opens one)";
             }
         }
-        var count = (total > cap ? $"{total:N0} matches, showing the first {cap:N0} (narrow the search)" : $"{total:N0} items") +
-                    (insideCount > 0 ? $" · {insideCount:N0} inside packages (▸ opens one)" : "") +
+        var cut = total > cap && (f.Tiles || f.Pack != null);
+        var count = (cut ? $"{total:N0} matches, showing the first {cap:N0} (narrow the search)" : $"{total:N0} items{where}") +
+                    (insideCount > 0 ? $" · {insideCount:N0} inside packages (▸ opens one)" : "") + note +
                     (!f.SourceMode && sources > 0 ? $" · {sources:N0} source files are on the Source page" : "");
         return new FilterResult(items, count);
     }
 
     private void ShowFilterResult(FilterResult r)
     {
-        Assets.ReplaceAll(r.Items); // one change for the whole list, not one per row
+        ReplaceRows(r.Rows); // one change for the whole list, not one per row
         ResultCount = r.Count;
         // The preview follows the list: a file that is no longer listed (another pack picked) isn't left showing.
         if (Current is { } cur && !Assets.Any(x => x.View == cur.View && x.Record.Id.Equals(cur.Record.Id, StringComparison.OrdinalIgnoreCase)))
@@ -1285,7 +1319,7 @@ public partial class MainViewModel : ObservableObject
         SelectedPack = Packs.FirstOrDefault();
         ++_filterVersion; // a search still running mustn't replace this list when it finishes
         _searchCts?.Cancel();
-        Assets.ReplaceAll(ListSorting.Sort(cat.Assets.Where(a => set.Contains(a.Id) && !PackDetector.InQuarantine(a.Path)), ListSorting.Parse(SortBy))
+        ReplaceRows(ListSorting.Sort(cat.Assets.Where(a => set.Contains(a.Id) && !PackDetector.InQuarantine(a.Path)), ListSorting.Parse(SortBy))
             .Select(a => new AssetItem(a, packs.GetValueOrDefault(a.PackKey), view)).ToList());
         ResultCount = $"{Assets.Count} items (selection + what it needs)";
     }

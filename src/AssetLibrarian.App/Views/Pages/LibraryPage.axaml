@@ -3,6 +3,7 @@
              xmlns:ui="using:FluentAvalonia.UI.Controls"
              xmlns:svc="using:AssetLibrarian.App.Services"
              xmlns:pages="using:AssetLibrarian.App.Views.Pages"
+             xmlns:vm="using:AssetLibrarian.App.ViewModels"
              xmlns:ctl="using:AssetLibrarian.App.Views.Controls"
              x:Class="AssetLibrarian.App.Views.Pages.LibraryPage">
   <DockPanel Margin="20,16,20,12">
@@ -123,7 +124,11 @@
                 Message="Files you edit in another program: .blend, .psd and other originals, each pack's _Source folder, and the .blend files Split all parked in _Blend Sources. They're kept out of the Library so it only lists what you use in a game." />
     <DockPanel DockPanel.Dock="Top" Margin="2,0,2,8">
       <TextBlock DockPanel.Dock="Right" Text="{Binding LibraryRoot}" Classes="dim" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="500" />
-      <TextBlock Text="{Binding ResultCount}" Classes="dim" FontSize="12" />
+      <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="4" Margin="0,0,10,0" IsVisible="{Binding HasPackRows}">
+        <Button Content="▸ Collapse all" Command="{Binding CollapseAllPacksCommand}" Padding="8,2" FontSize="12" ToolTip.Tip="Show just the pack names. Click a pack to see its files." />
+        <Button Content="▾ Expand all" Command="{Binding ExpandAllPacksCommand}" Padding="8,2" FontSize="12" ToolTip.Tip="Show the files of every pack" />
+      </StackPanel>
+      <TextBlock Text="{Binding ResultCount}" Classes="dim" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
     </DockPanel>
 
     <ui:InfoBar DockPanel.Dock="Top" Severity="Warning" IsOpen="{Binding DeletePending}" IsClosable="False" Title="Delete" Message="{Binding DeleteText}" Margin="0,0,0,8">
@@ -145,8 +150,21 @@
       <Border Classes="card" Grid.Column="0" Padding="4">
         <Panel>
           <ListBox x:Name="AssetList" ItemsSource="{Binding ListItems}" SelectionMode="Multiple" IsVisible="{Binding !ShowTiles}" Background="Transparent">
-            <ListBox.ItemTemplate>
-              <DataTemplate>
+            <ListBox.DataTemplates>
+              <!-- A pack heading: click anywhere on it to show or hide the pack's files. -->
+              <DataTemplate DataType="vm:PackRow">
+                <Button Classes="packrow" Command="{Binding $parent[UserControl].DataContext.TogglePackCommand}" CommandParameter="{Binding}"
+                        ToolTip.Tip="Click to show or hide this pack's files">
+                  <Grid ColumnDefinitions="24,30,Auto,*,Auto">
+                    <TextBlock Grid.Column="0" Text="{Binding Chevron}" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="📦" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="420" />
+                    <TextBlock Grid.Column="3" Text="{Binding CountText}" FontSize="11" Classes="dim" VerticalAlignment="Center" Margin="10,0" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Grid.Column="4" Text="{Binding Sub}" FontSize="11" Classes="dim" VerticalAlignment="Center" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+              <DataTemplate DataType="vm:AssetItem">
                 <Grid ColumnDefinitions="Auto,24,30,*,90,80,180" Margin="0,-2">
                   <Border Grid.Column="0" Width="{Binding Indent.Left}" />
                   <Button Grid.Column="1" Classes="chevron" Content="{Binding Chevron}" IsVisible="{Binding CanOpen}"
@@ -167,7 +185,7 @@
                   <TextBlock Grid.Column="6" Text="{Binding PackText}" Classes="dim" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 </Grid>
               </DataTemplate>
-            </ListBox.ItemTemplate>
+            </ListBox.DataTemplates>
           </ListBox>
           <ListBox x:Name="TileList" ItemsSource="{Binding TileItems}" SelectionMode="Multiple" IsVisible="{Binding ShowTiles}" Background="Transparent">
             <ListBox.ItemsPanel>
@@ -190,7 +208,7 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <StackPanel IsVisible="{Binding !Assets.Count}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
+          <StackPanel IsVisible="{Binding !Rows.Count}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
             <TextBlock Text="📚" FontSize="48" HorizontalAlignment="Center" Opacity="0.6" />
             <TextBlock Text="Nothing to show yet" Classes="h" HorizontalAlignment="Center" IsVisible="{Binding !IsOpeningLibrary}" />
             <TextBlock Text="Choose your library and click Scan, or clear the search and filters." Classes="dim" HorizontalAlignment="Center" IsVisible="{Binding !IsOpeningLibrary}" />

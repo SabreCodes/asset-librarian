@@ -112,6 +112,9 @@ public sealed class AppSettings
     /// <summary>Author names seen in readmes mapped to the name you chose for them (e.g. "yughues" → "Nobiax").</summary>
     public Dictionary<string, string> AuthorAliases { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Packs collapsed in the Library and Source lists (library root + "|" + pack key), so they stay collapsed next time.</summary>
+    public HashSet<string> CollapsedPacks { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     public static string DefaultDir => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AssetLibrarian");
     public static string DefaultFile => System.IO.Path.Combine(DefaultDir, "settings.json");
 
@@ -125,6 +128,7 @@ public sealed class AppSettings
         }
         catch (JsonException) { s = new(); }
         s.AuthorAliases = new(s.AuthorAliases ?? new(), StringComparer.OrdinalIgnoreCase);
+        s.CollapsedPacks = new(s.CollapsedPacks ?? new(), StringComparer.OrdinalIgnoreCase);
         // Older versions only knew one library.
         if (s.LibraryRoot != null && !s.Libraries.Any(l => SamePath(l.Root, s.LibraryRoot)))
             s.Libraries.Insert(0, new LibraryEntry { Name = LibraryEntry.DefaultName(s.LibraryRoot), Root = s.LibraryRoot });

@@ -46,6 +46,8 @@ own, shows it before you open anything, keeps every pack's licence attached, and
   extracting them.
 - **.blend files become packs.** With Blender installed, the app splits them into one model per thing, groups parts
   that belong together, drops duplicate copies and spots colour variants on one texture sheet.
+- **Packs that fold away.** The Library lists files under their pack: click a pack to hide its files, and it stays
+  hidden next time.
 - **Variations.** Open/closed, damaged or recoloured versions of a model become one library entry.
 - **Packs at a glance.** A card grid of every pack with its author, licence, counts and size.
 - **Send to your projects.** Link assets, or right-click a whole pack, to send them to a Unity, Godot or Unreal

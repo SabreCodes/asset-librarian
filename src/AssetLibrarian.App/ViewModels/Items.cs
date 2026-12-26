@@ -61,7 +61,9 @@ public partial class AssetItem : ObservableObject
     // ---------- Rows that open in the list ----------
     /// <summary>0 for a top-level row, 1 for a file inside an opened package, 2 for a texture under a model in a package.</summary>
     public int Depth { get; init; }
-    public Avalonia.Thickness Indent => new(Depth * 26, 0, 0, 0);
+    /// <summary>True when the row sits under a pack heading, so it's indented one step more.</summary>
+    public bool UnderPack { get; init; }
+    public Avalonia.Thickness Indent => new((Depth + (UnderPack ? 1 : 0)) * 26, 0, 0, 0);
     /// <summary>For a package: the files inside it that passed the filters (shown when it's open).</summary>
     public IReadOnlyList<AssetRecord>? Kids { get; init; }
     /// <summary>True for a package or archive (it opens to show its files, not its textures).</summary>
@@ -76,6 +78,25 @@ public partial class AssetItem : ObservableObject
     public string Chevron => IsOpen ? "▾" : "▸";
     public string InsideText => IsPackage && Kids!.Count > 0 ? $"{Kids.Count:N0} inside" : "";
     public string OpenTip => IsPackage ? "Show or hide the files inside this package" : "Show or hide the textures and materials it uses";
+}
+
+/// <summary>A pack heading in the Library list. Clicking it shows or hides the pack's files.</summary>
+public partial class PackRow : ObservableObject
+{
+    public PackRow(PackGroup group, PackInfo? info, LibraryView? view)
+    {
+        Group = group; Info = info; View = view; _isOpen = group.Open;
+        var inside = group.Files.Sum(f => (long)f.Inside);
+        CountText = (group.Files.Count == 1 ? "1 item" : $"{group.Files.Count:N0} items") + (inside > 0 ? $" · {inside:N0} inside packages" : "");
+    }
+    public PackGroup Group { get; }
+    public PackInfo? Info { get; }
+    public LibraryView? View { get; }
+    public string Name => Info?.Name is { Length: > 0 } n ? n : Group.Files[0].Record.PackKey is { Length: > 0 } k ? k : "Not in a pack";
+    public string CountText { get; }
+    public string Sub => string.Join(" · ", new[] { Info?.Vendor, View is { ShowName: true } v ? v.Entry.Name : null }.Where(s => !string.IsNullOrEmpty(s)));
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Chevron))] private bool _isOpen;
+    public string Chevron => IsOpen ? "▾" : "▸";
 }
 
 public partial class PackItem : ObservableObject

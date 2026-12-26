@@ -24,6 +24,7 @@ public partial class LibraryPage : UserControl
             if (e.Container.DataContext is AssetItem item && DataContext is MainViewModel vm) _ = vm.RequestThumbnail(item);
         };
         RightClick.Attach<AssetItem>(AssetList, i => MenuFor(AssetList, i));
+        RightClick.Attach<PackRow>(AssetList, PackMenuFor);
         // Double-click: a package opens or closes in the list; in tiles it opens in the list view.
         AssetList.DoubleTapped += (_, e) =>
         {
@@ -51,7 +52,7 @@ public partial class LibraryPage : UserControl
             _syncingSelection = false;
             vm.OnSelectionChanged(new[] { item });
         }
-        var n = list.SelectedItems.Count;
+        var n = list.SelectedItems.OfType<AssetItem>().Count(); // a Shift+click range can take in pack headings
         var many = n > 1 ? $" ({n})" : "";
         var projects = vm.AddToProjectMenu.Select(p => (MenuEntry?)new MenuEntry(p.Project.Name, () => p.Command.Execute(p.Project))).ToList();
         var single = n == 1;
@@ -79,6 +80,16 @@ public partial class LibraryPage : UserControl
         };
     }
 
+    /// <summary>The right-click menu of a pack heading.</summary>
+    public IList<MenuEntry?> PackMenuFor(PackRow pack) => new List<MenuEntry?>
+    {
+        new(pack.IsOpen ? "▾ Collapse this pack" : "▸ Expand this pack", () => Vm.TogglePack(pack)),
+        pack.Info != null ? new MenuEntry("📦 Show only this pack", () => Vm.ShowOnlyPack(pack)) : null,
+        null,
+        new("Collapse all packs", () => Vm.CollapseAllPacks()),
+        new("Expand all packs", () => Vm.ExpandAllPacks()),
+    };
+
     /// <summary>Sorts just this package's files, whatever the list's Sort by says.</summary>
     private static MenuEntry SortInsideMenu(MainViewModel vm, AssetItem pkg)
     {
@@ -97,12 +108,13 @@ public partial class LibraryPage : UserControl
     private void OnListSelection(ListBox source)
     {
         if (_syncingSelection || DataContext is not MainViewModel) return;
-        Vm.OnSelectionChanged(source.SelectedItems!.Cast<AssetItem>());
+        Vm.OnSelectionChanged(source.SelectedItems!.OfType<AssetItem>());
     }
 
     public void SelectAssets(HashSet<string> ids, bool revealMissing)
     {
         var vm = Vm;
+        vm.OpenPacksWith(ids);
         var visible = vm.Assets.Where(a => ids.Contains(a.Record.Id)).ToList();
         if (revealMissing && visible.Count < ids.Count)
         {
