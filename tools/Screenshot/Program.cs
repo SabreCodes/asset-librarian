@@ -859,6 +859,7 @@ var vm = new MainViewModel();
 var size = (Environment.GetEnvironmentVariable("SHOT_SIZE") ?? "1500x900").Split('x');
 var w = new MainWindow { DataContext = vm, Width = double.Parse(size[0]), Height = double.Parse(size[1]) };
 w.Show();
+if (File.Exists("/usr/bin/blender")) vm.Settings.BlenderPath = "/usr/bin/blender"; // the Linux box this runs on
 vm.OpenLibrary(lib);
 if (vm.Assets.Count == 0) { vm.ScanCommand.Execute(null); Pump(4000); }
 vm.SearchText = search;

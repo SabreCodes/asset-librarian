@@ -35,7 +35,7 @@ def import_model(path):
 def plain_colours():
     """Materials whose colour is set on a node other than Principled BSDF (a Diffuse BSDF, say) export as grey, because
     the FBX and OBJ exporters only read Principled BSDF or the material's viewport colour. Copy the node's colour into
-    the viewport colour, in memory only: the .blend is never saved."""
+    the viewport colour, or its picture into a Principled BSDF, in memory only: the .blend is never saved."""
     for mat in bpy.data.materials:
         try:
             if not mat.use_nodes or mat.node_tree is None:
@@ -49,6 +49,13 @@ def plain_colours():
                     if not socket.is_linked:
                         c = socket.default_value
                         mat.diffuse_color = (c[0], c[1], c[2], 1.0)
+                        break
+                    picture = socket.links[0].from_node
+                    output = next((o for o in nodes if o.type == "OUTPUT_MATERIAL" and o.is_active_output), None)
+                    if picture.type == "TEX_IMAGE" and picture.image and output:
+                        bsdf = nodes.new("ShaderNodeBsdfPrincipled")
+                        mat.node_tree.links.new(bsdf.inputs["Base Color"], picture.outputs["Color"])
+                        mat.node_tree.links.new(output.inputs["Surface"], bsdf.outputs["BSDF"])
                         break
         except Exception as e:
             print("colour copy failed", mat.name, e)

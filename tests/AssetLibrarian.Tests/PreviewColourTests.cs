@@ -58,4 +58,32 @@ public sealed class PreviewColourTests : IDisposable
         Assert.NotNull(file);
         Assert.Contains("Barn.png", ModelPreview.Load(file).TextureNames);
     }
+
+    [Fact]
+    public void Grey_model_finds_the_blend_with_its_name_in_the_same_pack()
+    {
+        static AssetRecord A(string path, string pack, string? inner = null) => new()
+        {
+            Id = path + inner, Path = path, InnerPath = inner, Name = Path.GetFileName(inner ?? path), Extension = Path.GetExtension(inner ?? path), PackKey = pack,
+        };
+        var gun = A("3D/V/Guns/FBX/P90.fbx", "3D/V/Guns");
+        var right = A("3D/V/Guns/Blends/p90.blend", "3D/V/Guns");
+        var others = new[]
+        {
+            gun, A("3D/V/Other/P90.blend", "3D/V/Other"), A("3D/V/Guns/Blends/P90_old.blend", "3D/V/Guns"),
+            A("3D/V/Guns/Source.zip", "3D/V/Guns", "P90.blend"), A("_ToDelete/P90.blend", "3D/V/Guns"),
+        };
+        Assert.Null(BlendColours.BlendFor(gun, others));
+        Assert.Same(right, BlendColours.BlendFor(gun, others.Append(right)));
+    }
+
+    [Fact]
+    public void Only_a_model_with_no_colour_and_no_texture_counts_as_plain_grey()
+    {
+        static PreviewModel M(params PreviewMesh[] meshes) { var m = new PreviewModel(); m.Meshes.AddRange(meshes); return m; }
+        Assert.True(BlendColours.IsPlainGrey(M(new PreviewMesh(), new PreviewMesh())));
+        Assert.False(BlendColours.IsPlainGrey(M(new PreviewMesh(), new PreviewMesh { HasOwnColour = true })));
+        Assert.False(BlendColours.IsPlainGrey(M(new PreviewMesh { Texture = new Pixels(1, 1) })));
+        Assert.False(BlendColours.IsPlainGrey(M()));
+    }
 }

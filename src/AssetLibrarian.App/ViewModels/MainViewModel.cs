@@ -953,6 +953,8 @@ public partial class MainViewModel : ObservableObject
                            (m.Bones > 0 ? $", rigged ({m.Bones} bone links)" : "") + (m.Animations > 0 ? $", {m.Animations} animation clip(s)" : "") +
                            (m.TextureNames.Count > 0 ? "\nTextures it asks for: " + string.Join(", ", m.TextureNames.Distinct()) : "") +
                            (m.Meshes.Any(x => x.TextureFile != null) ? "\nPreview uses: " + string.Join(", ", m.Meshes.Select(x => x.TextureFile).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase)) : "");
+                if (BlendColours.IsPlainGrey(m) && view.Catalogue is { } cat && BlendColours.BlendFor(a, cat.Assets) is { } blend)
+                    await ShowBlendColours(item, m, blend, view);
             }
             else if (audio)
             {
@@ -979,6 +981,7 @@ public partial class MainViewModel : ObservableObject
     /// </summary>
     private async Task ShowBlendPreview(AssetItem item, string full, LibraryPaths paths)
     {
+        var view = item.View;
         var blender = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(Settings.BlenderPath);
         if (blender == null) { Details += "\nInstall Blender (free, blender.org) to preview .blend files, or set its path in ⚙ Settings."; return; }
         var fi = new FileInfo(full);
@@ -986,9 +989,8 @@ public partial class MainViewModel : ObservableObject
         try
         {
             Status = $"Asking Blender for a preview of {fi.Name} (a few seconds the first time)...";
-            var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{full}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|colours")))[..16];
-            var fbx = await AssetLibrarian.Core.Blender.BlendSplitter.PreviewAsync(blender, full, Path.Combine(paths.TempDir, "blend-preview", key));
-            var m = await Task.Run(() => ModelPreview.Load(fbx));
+            if (await BlendModel(item, blender, full, paths) is not { } m) return;
+            if (view != null) await Task.Run(() => AttachBlendTextures(m, item.Record, view));
             if (item != Current) return;
             Viewer.Show(m, Array.Empty<TextureOption>());
             IsModelPreview = true;
@@ -1001,6 +1003,100 @@ public partial class MainViewModel : ObservableObject
             Status = "Ready.";
         }
     }
+
+    private readonly SemaphoreSlim _blendGate = new(1);
+
+    /// <summary>
+    /// The whole .blend as one model, through Blender, one at a time. Null when another file was picked while waiting, so
+    /// clicking down a list doesn't start Blender for each file. Reused until the .blend changes.
+    /// </summary>
+    private async Task<PreviewModel?> BlendModel(AssetItem item, string blender, string full, LibraryPaths paths)
+    {
+        await _blendGate.WaitAsync();
+        try
+        {
+            if (item != Current) return null;
+            var fi = new FileInfo(full);
+            var key = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes($"{full}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}|colours2")))[..16];
+            var fbx = await AssetLibrarian.Core.Blender.BlendSplitter.PreviewAsync(blender, full, Path.Combine(paths.TempDir, "blend-preview", key));
+            return await Task.Run(() =>
+            {
+                var m = ModelPreview.Load(fbx);
+                m.Folder = Path.GetDirectoryName(fbx);
+                return m;
+            });
+        }
+        finally { _blendGate.Release(); }
+    }
+
+    /// <summary>Textures of a model Blender made: the copy Blender put beside it, else the pack's texture of that name.</summary>
+    private static void AttachBlendTextures(PreviewModel m, AssetRecord a, LibraryView view)
+    {
+        var cache = new Dictionary<string, Pixels?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var mesh in m.Meshes)
+        {
+            if (string.IsNullOrEmpty(mesh.TextureName)) continue;
+            if (!cache.TryGetValue(mesh.TextureName, out var px))
+            {
+                try
+                {
+                    var file = m.Folder == null ? null : Path.Combine(m.Folder, mesh.TextureName);
+                    if (file == null || !File.Exists(file))
+                        file = view.Catalogue?.Assets.FirstOrDefault(t => t.Kind == AssetKind.Texture && !t.IsInContainer && !PackDetector.InQuarantine(t.Path)
+                            && t.PackKey.Equals(a.PackKey, StringComparison.OrdinalIgnoreCase) && t.Name.Equals(mesh.TextureName, StringComparison.OrdinalIgnoreCase)) is { } t
+                            ? view.Paths.Full(t.Path) : null;
+                    if (file != null) px = BitmapHelper.LoadPixels(file);
+                }
+                catch (Exception) { px = null; }
+                cache[mesh.TextureName] = px;
+            }
+            mesh.Texture = px;
+            if (px != null) mesh.TextureFile = mesh.TextureName;
+        }
+    }
+
+    /// <summary>
+    /// A model saved as plain grey whose pack has a .blend of the same name (older Blender exports lost their colours that
+    /// way): shows the .blend's version once Blender has made it. The grey one stays when that doesn't work.
+    /// </summary>
+    private async Task ShowBlendColours(AssetItem item, PreviewModel grey, AssetRecord blend, LibraryView view)
+    {
+        var about = $"\nThis file is saved as plain grey. Its colours are in {blend.Name}";
+        var full = view.Paths.Full(blend.Path);
+        if (!File.Exists(full)) return;
+        var blender = AssetLibrarian.Core.Blender.BlendSplitter.FindBlender(Settings.BlenderPath);
+        if (blender == null) { Details += about + ": install Blender (free, blender.org) to preview them, or set its path in ⚙ Settings."; return; }
+        var working = $"Getting the colours from {blend.Name} with Blender (a few seconds the first time)...";
+        try
+        {
+            Status = working;
+            if (await BlendModel(item, blender, full, view.Paths) is not { } m) return;
+            await Task.Run(() => AttachBlendTextures(m, item.Record, view));
+            if (item != Current || Viewer.Model != grey || m.Meshes.Count == 0 || BlendColours.IsPlainGrey(m)) return;
+            Viewer.Show(m);
+            _mainModel = m;
+            Details += about + ", so the preview shows that one. The file itself is still grey when you send it to a project.";
+            var a = item.Record;
+            item.Thumbnail = await Task.Run(() =>
+            {
+                var bmp = BitmapHelper.ToBitmap(ModelPreview.Render(m, 128, 128, background: 0xFF22262C));
+                Directory.CreateDirectory(view.Paths.ThumbsDir);
+                bmp.Save(ThumbnailFile(a, view.Paths, true));
+                return bmp;
+            });
+        }
+        catch (Exception ex)
+        {
+            if (item != Current) return;
+            Details += about + ", but Blender couldn't open it: " + ex.Message;
+        }
+        finally { if (Status == working) Status = "Ready."; }
+    }
+
+    // "|2": model pictures made before their colours were fixed are drawn again. Raise it when model drawing changes.
+    private static string ThumbnailFile(AssetRecord a, LibraryPaths paths, bool model) =>
+        Path.Combine(paths.ThumbsDir, Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"{a.Id}|{a.Size}|{a.Modified.Ticks}{(model ? "|2" : "")}")))[..20] + ".png");
 
     private static string ReadHead(string file)
     {
@@ -1162,9 +1258,7 @@ public partial class MainViewModel : ObservableObject
         {
             item.Thumbnail = await Task.Run(() =>
             {
-                // "|2": model pictures made before their colours were fixed are drawn again. Raise it when model drawing changes.
-                var cacheFile = Path.Combine(paths.ThumbsDir, Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(
-                    System.Text.Encoding.UTF8.GetBytes($"{a.Id}|{a.Size}|{a.Modified.Ticks}{(model ? "|2" : "")}")))[..20] + ".png");
+                var cacheFile = ThumbnailFile(a, paths, model);
                 if (File.Exists(cacheFile)) return BitmapHelper.Load(cacheFile);
                 Bitmap? bmp;
                 if (image) bmp = BitmapHelper.Load(paths.Full(a.Path), 128);
